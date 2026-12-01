@@ -1,0 +1,4 @@
+/target/
+
+# memory dumps: may contain tokens/credentials
+*.bin
