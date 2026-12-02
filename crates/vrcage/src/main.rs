@@ -22,9 +22,10 @@ use session::Spec;
 #[tokio::main]
 async fn main() -> Result<()> {
     tracing_subscriber::fmt()
-        .with_env_filter(
-            EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new("info")),
-        )
+        .with_env_filter(EnvFilter::try_from_default_env().unwrap_or_else(|_| {
+            // vrchat_osc warns about every malformed mDNS record from other devices.
+            EnvFilter::new("info,vrchat_osc::mdns::utils=off")
+        }))
         .with_writer(std::io::stderr)
         .compact()
         .without_time()
