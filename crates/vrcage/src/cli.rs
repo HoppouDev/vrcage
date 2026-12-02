@@ -73,10 +73,6 @@ pub enum Cmd {
     Ps {
         #[arg(long)]
         pid: Option<i32>,
-        /// Every running session as JSON, for external tools: its app id, the game's X
-        /// display as the host sees it, and its processes with their PID in each namespace.
-        #[arg(long, conflicts_with = "pid")]
-        json: bool,
     },
     /// Check that nothing escapes the sandbox.
     Probe {
