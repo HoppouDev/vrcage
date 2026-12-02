@@ -19,7 +19,7 @@ The crate is synchronous.
 
 - bwrap always gets `--die-with-parent`, `--new-session`, `--clearenv` and `--seccomp`, and `--unshare-all` unless `Facts::steam_client` (which keeps the host's PID and network namespaces).
 - Mount the Steam client (`linux32`, `linux64`, its pipe and pid files, `registry.vdf`) and the host's `/dev/shm` only with `Facts::steam_client`; never `config.vdf`, `userdata` or the overlay.
-- Never mount the session's runtime directory, X server or pulse server.
+- Never mount the session's runtime directory, Wayland or X server, or pulse server; the game only gets gamescope's X server.
 - The Steam Linux Runtime and game directories sit behind throwaway overlays.
 - VR runtime sockets are single-file binds.
 

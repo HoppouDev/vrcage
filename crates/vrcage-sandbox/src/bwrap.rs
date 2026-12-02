@@ -65,9 +65,6 @@ pub fn args(f: &Facts) -> Vec<OsString> {
         Path::new("/tmp/.X11-unix/X0")
     };
     a.bind("--ro-bind", &f.x_socket, x_target);
-    if let Some(w) = &f.wayland_socket {
-        a.same_path("--ro-bind-try", w);
-    }
 
     // VR: runtime sockets as single files, so the game can't swap in its own.
     for p in &f.vr.ro {
@@ -176,7 +173,6 @@ fn facts() -> Facts {
             sockets: vec![s("/run/user/1000/wivrn/comp_ipc")],
             ..Default::default()
         },
-        wayland_socket: Some(s("/run/user/1000/wayland-1")),
         pulse_socket: s("/run/user/1000/vrcage-pulse-1.sock"),
         x_socket: s("/tmp/.X11-unix/X3"),
         shader_cache: s("/home/u/.local/share/vrcage/shadercache"),
@@ -218,11 +214,12 @@ fn security_invariants() {
             "{forbidden} mounted"
         );
     }
-    // Never the session's runtime dir, X server or pulse server.
+    // Never the session's runtime dir, display servers or pulse server.
     let mounted = |p: &str| args.windows(2).any(|w| w[0].contains("bind") && w[1] == p);
     assert!(!mounted("/run/user/1000"));
     assert!(!mounted("/run/user/1000/pulse/native"));
     assert!(!mounted("/tmp/.X11-unix/X0") && !mounted("/tmp/.X11-unix"));
+    assert!(!args.iter().any(|a| a.contains("wayland")));
     // The VR socket is a file bind, not its directory.
     assert!(mounted("/run/user/1000/wivrn/comp_ipc") && !mounted("/run/user/1000/wivrn"));
     // The runtime and game folders are overlays, never writable binds.

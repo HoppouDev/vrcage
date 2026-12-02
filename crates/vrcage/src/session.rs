@@ -144,7 +144,6 @@ async fn supervise(
         steam_client: spec.opts.steam_client,
         steam_links: paths::steam_links(&home),
         gpu: gpu::discover(),
-        wayland_socket: std::env::var_os("WAYLAND_DISPLAY").map(|w| runtime_dir.join(w)),
         shares: spec.opts.shares,
         home,
         runtime_dir,

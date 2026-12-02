@@ -37,8 +37,6 @@ pub struct Facts {
     pub steam_links: Vec<(PathBuf, PathBuf)>,
     pub gpu: Vec<gpu::GpuNode>,
     pub vr: vr::VrMounts,
-    /// The session's Wayland socket.
-    pub wayland_socket: Option<PathBuf>,
     /// Host path of the private pulse server's socket.
     pub pulse_socket: PathBuf,
     /// Host path of the private X server's socket.

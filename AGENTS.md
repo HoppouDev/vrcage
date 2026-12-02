@@ -27,7 +27,7 @@ When the game exits or its window closes, the supervisor stops everything, so no
 
 - Never load or reach the Steam client inside the sandbox: its IPC breaks across the PID namespace and aborts the game.
   Wine's Steam client DLLs are disabled and VRChat logs in with its cached session.
-- Never mount the session's runtime directory, X server, pulse server or D-Bus.
+- Never mount the session's runtime directory, Wayland or X server, pulse server or D-Bus.
   The sandbox gets private servers instead.
 - Mount runtime sockets as single files, never their directories.
 - Never trust the relay's inner half.

@@ -14,9 +14,7 @@ const ALLOW: &[&str] = &[
     "LANGUAGE",
     "LC_*",
     "TZ",
-    "WAYLAND_DISPLAY",
     "XDG_RUNTIME_DIR",
-    "XDG_SESSION_TYPE",
     "XDG_CURRENT_DESKTOP",
     "XDG_DATA_DIRS",
     "XDG_CONFIG_DIRS",
@@ -102,6 +100,7 @@ fn only_allowlisted_variables_and_fixed_settings_get_in() {
         ("SSH_AUTH_SOCK", "/run/ssh"),
         ("LD_PRELOAD", "/lib/overlay.so"),
         ("DISPLAY", ":1"),
+        ("WAYLAND_DISPLAY", "wayland-1"),
         ("SteamAppId", "438100"),
     ]
     .map(|(k, v)| (k.to_owned(), v.to_owned()));
@@ -110,7 +109,13 @@ fn only_allowlisted_variables_and_fixed_settings_get_in() {
     assert_eq!(get("HOME"), Some("/home/u"));
     assert_eq!(get("LC_ALL"), Some("C"));
     assert_eq!(get("STEAM_COMPAT_DATA_PATH"), Some("/x"));
-    for secret in ["GITHUB_TOKEN", "SSH_AUTH_SOCK", "LD_PRELOAD", "SteamAppId"] {
+    for secret in [
+        "GITHUB_TOKEN",
+        "SSH_AUTH_SOCK",
+        "LD_PRELOAD",
+        "SteamAppId",
+        "WAYLAND_DISPLAY",
+    ] {
         assert_eq!(get(secret), None, "{secret} leaked");
     }
     assert_eq!(get("DISPLAY"), Some(":0"));
