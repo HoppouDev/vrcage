@@ -6,7 +6,7 @@ Each half runs `VRChatOsc` in its own network namespace and mirrors the other si
 The inner half announces VRChat on the host; the host half announces host OSCQuery apps inside the sandbox.
 Apps without OSCQuery use VRChat's standard plain OSC ports (`OSC_IN`, `OSC_OUT`), carried over the same connection.
 
-`vrchat_osc` is vendored at `vendor/vrchat_osc` (pinned with `[patch.crates-io]`) so registered service names keep their case: upstream lowercases them, and apps match the `VRChat-Client-` prefix case-sensitively.
+`vrchat_osc` is vendored at `vendor/vrchat_osc` (pinned with `[patch.crates-io]`) so registered service names keep their case (upstream lowercases them, and apps match the `VRChat-Client-` prefix case-sensitively), and so `update_parameters` can replace a proxy's tree without moving it to new ports.
 
 ## Modules
 
@@ -18,7 +18,8 @@ Apps without OSCQuery use VRChat's standard plain OSC ports (`OSC_IN`, `OSC_OUT`
 
 - The inner half runs beside VRChat and is untrusted.
 - The host half only sends to services it discovered and verified itself (their OSCQuery tree fetch succeeded), caps proxies, and never opens or connects to anything the inner half names.
-- Proxy trees are snapshots; VRChat's is refetched on `/avatar/change`.
+- Proxy trees are snapshots; VRChat's is refetched on `/avatar/change` and updated in place, so apps keep the proxy's ports.
+- Messages are read in a dedicated task: `proto::recv` is not cancel-safe and must never be a `select!` branch.
 
 ## Testing
 

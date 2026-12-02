@@ -451,6 +451,18 @@ impl VRChatOsc {
         Ok(())
     }
 
+    /// Replaces the OSC address space a registered service exposes over OSCQuery,
+    /// keeping its ports and mDNS announcement. Returns `false` if no service is
+    /// registered under `service_name`.
+    pub async fn update_parameters(&self, service_name: &str, parameters: OscRootNode) -> bool {
+        let handles = self.service_handles.read().await;
+        let Some(handle) = handles.get(service_name) else {
+            return false;
+        };
+        handle.osc_query.set_root(parameters).await;
+        true
+    }
+
     /// Unregisters an OSC service and stops its servers.
     ///
     /// # Arguments
@@ -713,7 +725,7 @@ mod tests {
             .await
             .unwrap();
 
-        // Both names sanitize to the same mDNS instance name.
+        // The names differ only in case, and DNS names compare case-insensitively.
         let result = vrchat_osc
             .register("test-service", OscRootNode::new(), |_| {})
             .await;

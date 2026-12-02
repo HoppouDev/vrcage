@@ -45,7 +45,7 @@ pub struct OscQueryState {
     /// Information about the host OSC server (name, IP, port, extensions).
     host_info: RwLock<HostInfo>,
     /// The root of the OSC address space exposed by this server.
-    root: OscRootNode,
+    root: RwLock<OscRootNode>,
 }
 
 impl OscQuery {
@@ -57,7 +57,7 @@ impl OscQuery {
     pub fn new(host_info: HostInfo, root: OscRootNode) -> Self {
         let state = Arc::new(OscQueryState {
             host_info: RwLock::new(host_info),
-            root,
+            root: RwLock::new(root),
         });
 
         Self {
@@ -117,6 +117,11 @@ impl OscQuery {
         }
     }
 
+    /// Replaces the OSC address space this server exposes.
+    pub async fn set_root(&self, root: OscRootNode) {
+        *self.state.root.write().await = root;
+    }
+
     /// Updates the OSC IP address in the server's `HostInfo`.
     pub async fn set_ip(&self, ip: IpAddr) {
         let mut host_info_guard = self.state.host_info.write().await;
@@ -150,7 +155,8 @@ async fn handle_path(
     // Construct the full OSC path by prepending "/".
     let full_path = format!("/{}", path_str);
     // Attempt to retrieve the OSC node corresponding to the full path.
-    let Some(node) = state.root.get_node(&full_path) else {
+    let root = state.root.read().await;
+    let Some(node) = root.get_node(&full_path) else {
         // If the node is not found, return a 404 Not Found response.
         return (StatusCode::NOT_FOUND, "Node not found").into_response();
     };

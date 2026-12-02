@@ -62,6 +62,23 @@ pub async fn run(side: Side, stream: UnixStream) -> Result<()> {
     let (out_tx, mut out_rx) = mpsc::unbounded_channel::<Msg>();
     let (tree_tx, mut tree_rx) = mpsc::unbounded_channel::<(String, SocketAddr, OscNode)>();
     let (mut rd, mut wr) = stream.into_split();
+    // Reading lives in its own task: `proto::recv` is not cancel-safe, and as a
+    // `select!` branch a half-read message would be dropped and the stream desynced.
+    let (in_tx, mut in_rx) = mpsc::unbounded_channel::<Result<Msg>>();
+    let reader = tokio::spawn(async move {
+        loop {
+            let msg = proto::recv(&mut rd).await.transpose();
+            let last = !matches!(msg, Some(Ok(_)));
+            if let Some(msg) = msg
+                && in_tx.send(msg).is_err()
+            {
+                break;
+            }
+            if last {
+                break;
+            }
+        }
+    });
 
     let (listen, deliver) = side.plain_ports();
     let plain = match UdpSocket::bind((Ipv4Addr::LOCALHOST, listen)).await {
@@ -94,7 +111,7 @@ pub async fn run(side: Side, stream: UnixStream) -> Result<()> {
                 state.verified(&name, osc_addr);
                 proto::send(&mut wr, &Msg::ServiceUp { name, tree }).await?;
             }
-            msg = proto::recv(&mut rd) => match msg? {
+            msg = in_rx.recv() => match msg.transpose()? {
                 None => break,
                 Some(Msg::ServiceUp { name, tree }) => {
                     if state.proxy_allowed(&name) {
@@ -127,6 +144,7 @@ pub async fn run(side: Side, stream: UnixStream) -> Result<()> {
         }
     }
     info!("relay connection closed");
+    reader.abort();
     osc.shutdown().await;
     Ok(())
 }
@@ -151,14 +169,17 @@ fn fetch(
     });
 }
 
-/// Registers (or re-registers) a local proxy for a service on the other side.
+/// Registers a local proxy for a service on the other side, or updates its tree in
+/// place, so apps that already found the proxy keep its ports.
 async fn proxy(osc: &VRChatOsc, out: &mpsc::UnboundedSender<Msg>, name: &str, tree: &OscNode) {
     let proxy_name = format!("{name}{PROXY_SUFFIX}");
-    osc.unregister(&proxy_name).await;
     let root = tree
         .contents
         .values()
         .fold(OscRootNode::new(), |r, n| r.add_node(n.clone()));
+    if osc.update_parameters(&proxy_name, root.clone()).await {
+        return;
+    }
     let (out, target) = (out.clone(), name.to_owned());
     let handler = move |p: OscPacket| {
         if let Ok(packet) = rosc::encoder::encode(&p) {
