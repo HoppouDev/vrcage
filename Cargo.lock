@@ -1562,8 +1562,6 @@ dependencies = [
 [[package]]
 name = "vrchat_osc"
 version = "3.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "89a80e70d5534a69c7b7d3c59f2412dabbdc1107ca04ef787c61341013088508"
 dependencies = [
  "axum",
  "futures",

@@ -1,6 +1,7 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.1.0"
@@ -22,3 +23,7 @@ vrcage-relay = { path = "crates/vrcage-relay" }
 vrcage-sandbox = { path = "crates/vrcage-sandbox" }
 vrchat_osc = "3.0"
 wayland-client = "0.31"
+
+# Keeps the case of registered service names (upstream lowercases them).
+[patch.crates-io]
+vrchat_osc = { path = "vendor/vrchat_osc" }

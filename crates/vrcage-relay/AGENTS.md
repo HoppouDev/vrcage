@@ -6,6 +6,8 @@ Each half runs `VRChatOsc` in its own network namespace and mirrors the other si
 The inner half announces VRChat on the host; the host half announces host OSCQuery apps inside the sandbox.
 Apps without OSCQuery use VRChat's standard plain OSC ports (`OSC_IN`, `OSC_OUT`), carried over the same connection.
 
+`vrchat_osc` is vendored at `vendor/vrchat_osc` (pinned with `[patch.crates-io]`) so registered service names keep their case: upstream lowercases them, and apps match the `VRChat-Client-` prefix case-sensitively.
+
 ## Modules
 
 - `lib.rs`: `run(Side, UnixStream)`, discovery, proxies, plain OSC and the avatar-change refresh of VRChat's tree.

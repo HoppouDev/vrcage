@@ -1,0 +1,32 @@
+[package]
+name = "vrchat_osc"
+description = "vrchat_osc is a Rust crate designed to easily utilize VRChat's OSC (Open Sound Control) and OSCQuery protocols."
+repository = "https://github.com/minetake01/vrchat_osc"
+readme = "README.md"
+keywords = ["vrchat", "osc", "oscquery"]
+categories = ["asynchronous", "network-programming"]
+version = "3.0.0"
+edition = "2021"
+rust-version = "1.88"
+license = "MIT OR Apache-2.0"
+
+[dependencies]
+log = "0.4"
+thiserror = "2.0"
+tokio = { version = "1", features = ["net", "rt", "sync", "time"] }
+futures = "0.3"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1.0"
+axum = "0.8"
+hickory-proto = { version = "0.26", features = ["mdns"] }
+rosc = "0.11"
+hyper = { version = "1", features = ["client", "http1"] }
+hyper-util = { version = "0.1", features = ["tokio"] }
+http-body-util = "0.1"
+wildmatch = "2.4.0"
+socket2 = "0.6"
+if-addrs = "0.14"
+
+[dev-dependencies]
+env_logger = "0.11"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "signal"] }

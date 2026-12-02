@@ -5,6 +5,9 @@
 # commit-msg is needed so `prek install` also wires up the cog hook.
 default_install_hook_types = ["pre-commit", "commit-msg"]
 
+# Vendored crates stay byte-for-byte upstream apart from their patches.
+exclude = "^vendor/"
+
 [[repos]]
 repo = "builtin"
 hooks = [
