@@ -5,6 +5,17 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
+/// Steam's install root: from Steam's environment when it launched us, else the default.
+pub fn steam_root() -> Result<PathBuf> {
+    match std::env::var_os("STEAM_COMPAT_CLIENT_INSTALL_PATH") {
+        Some(p) => Ok(PathBuf::from(p)),
+        None => Ok(
+            PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?)
+                .join(".local/share/Steam"),
+        ),
+    }
+}
+
 /// Steam's command split at the Steam Linux Runtime entry point.
 #[derive(Debug, PartialEq)]
 pub struct Split {

@@ -10,7 +10,6 @@ mod session;
 mod sessions;
 
 use std::os::unix::process::CommandExt;
-use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -40,10 +39,7 @@ async fn main() -> Result<()> {
             mut args,
         } => {
             session::ensure_tools()?;
-            let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-            let steam = std::env::var_os("STEAM_COMPAT_CLIENT_INSTALL_PATH")
-                .map(PathBuf::from)
-                .unwrap_or_else(|| home.join(".local/share/Steam"));
+            let steam = command::steam_root()?;
             if no_vr {
                 args.insert(0, "--no-vr".into());
             }

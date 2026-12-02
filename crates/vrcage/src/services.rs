@@ -81,7 +81,13 @@ pub async fn gamescope(dir: &Path, desktop: bool) -> Result<(Child, PathBuf)> {
     let child = spawn_logged(&mut cmd, "gamescope").context("starting gamescope")?;
     wait_for(&display_file, "gamescope").await?;
     let display = std::fs::read_to_string(&display_file)?;
-    let n: String = display.chars().filter(char::is_ascii_digit).collect();
+    // ":N" or ":N.screen": the socket is named after N only.
+    let n = display
+        .trim()
+        .trim_start_matches(':')
+        .split('.')
+        .next()
+        .unwrap_or_default();
     let socket = PathBuf::from(format!("/tmp/.X11-unix/X{n}"));
     wait_for(&socket, "gamescope's X server").await?;
     Ok((child, socket))

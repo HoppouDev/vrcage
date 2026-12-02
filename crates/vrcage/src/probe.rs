@@ -19,11 +19,7 @@ const MARKER: &str = ".vrcage-probe";
 /// Host side.
 pub async fn run(opts: SandboxOpts) -> Result<i32> {
     session::ensure_tools()?;
-    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-    let steam = std::env::var_os("STEAM_COMPAT_CLIENT_INSTALL_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home.join(".local/share/Steam"))
-        .canonicalize()?;
+    let steam = crate::command::steam_root()?.canonicalize()?;
     let entry = crate::command::entry_point(&steam);
     let game = steam.join("steamapps/common/VRChat");
     let runtime_dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default());

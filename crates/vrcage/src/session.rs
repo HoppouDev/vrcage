@@ -89,6 +89,10 @@ async fn supervise(
     proton: Option<PathBuf>,
     dir: &Path,
 ) -> Result<i32> {
+    // Handlers first: a signal arriving during startup must not kill the supervisor
+    // with its children left behind. It is acted on once startup is done.
+    let mut term = signal(SignalKind::terminate())?;
+    let mut int = signal(SignalKind::interrupt())?;
     let exe = std::env::current_exe()?;
     let relay_path = dir.join("relay.sock");
     let listener = UnixListener::bind(&relay_path)?;
@@ -148,9 +152,12 @@ async fn supervise(
     let mut pasta = pasta.spawn().context("starting pasta")?;
 
     // Exactly one connection: the inner half. The socket file goes away right after.
-    let (stream, _) = tokio::time::timeout(Duration::from_secs(30), listener.accept())
-        .await
-        .context("the sandbox never connected to the relay")??;
+    let (stream, _) = tokio::select! {
+        accepted = tokio::time::timeout(Duration::from_secs(30), listener.accept()) => {
+            accepted.context("the sandbox never connected to the relay")??
+        }
+        status = pasta.wait() => bail!("the sandbox exited during startup ({})", status?),
+    };
     drop(listener);
     let _ = std::fs::remove_file(&relay_path);
     let relay = tokio::spawn(async move {
@@ -159,8 +166,6 @@ async fn supervise(
         }
     });
 
-    let mut term = signal(SignalKind::terminate())?;
-    let mut int = signal(SignalKind::interrupt())?;
     let code = tokio::select! {
         status = pasta.wait() => status?.code().unwrap_or(1),
         _ = gamescope.wait() => {

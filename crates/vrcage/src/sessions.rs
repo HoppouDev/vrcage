@@ -1,5 +1,7 @@
 //! Running sandboxes, found through `/proc`: each has one `vrcage inner` process.
 
+use std::collections::{HashMap, HashSet};
+
 use anyhow::{Result, bail};
 use procfs::process::{Process, all_processes};
 
@@ -28,13 +30,22 @@ pub fn find(pid: Option<i32>) -> Result<i32> {
 pub fn members(inner: i32) -> Result<Vec<Process>> {
     let init = Process::new(inner)?.stat()?.ppid;
     let all: Vec<Process> = all_processes()?.flatten().collect();
-    let parent = |p: &Process| p.stat().map(|s| s.ppid).unwrap_or(0);
-    let mut tree = vec![init];
-    let mut i = 0;
-    while i < tree.len() {
-        let pid = tree[i];
-        tree.extend(all.iter().filter(|p| parent(p) == pid).map(|p| p.pid));
-        i += 1;
+    let ppid: HashMap<i32, i32> = all
+        .iter()
+        .filter_map(|p| Some((p.pid, p.stat().ok()?.ppid)))
+        .collect();
+    let mut tree = HashSet::from([init]);
+    loop {
+        let before = tree.len();
+        tree.extend(
+            ppid.iter()
+                .filter(|(_, pp)| tree.contains(pp))
+                .map(|(p, _)| *p)
+                .collect::<Vec<_>>(),
+        );
+        if tree.len() == before {
+            break;
+        }
     }
     Ok(all.into_iter().filter(|p| tree.contains(&p.pid)).collect())
 }
