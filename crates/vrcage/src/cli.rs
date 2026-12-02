@@ -18,6 +18,9 @@ pub struct SandboxOpts {
     /// Share a host path read-write with the sandbox (repeatable).
     #[arg(long = "share", value_name = "PATH")]
     pub shares: Vec<PathBuf>,
+    /// Give a game other than VRChat the VR runtimes (VRChat always gets them).
+    #[arg(long)]
+    pub vr: bool,
     /// Let VRChat reach SteamVR; shares the host's /dev/shm (experimental).
     #[arg(long)]
     pub steamvr_ipc: bool,

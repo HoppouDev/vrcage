@@ -84,7 +84,6 @@ pub fn sandbox_env(
                 "PULSE_SERVER",
                 format!("unix:{}/pulse/native", runtime_dir.display()),
             ),
-            ("PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES", "1".into()),
             ("IPC_IGNORE_VERSION", "1".into()),
         ]
         .map(|(k, v)| (k.to_owned(), v)),

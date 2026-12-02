@@ -113,7 +113,13 @@ async fn supervise(
             "--steam-client: the game can see your processes and read files through them (/proc), and shares /dev/shm"
         );
     }
-    let vr = vr::discover(&home, &runtime_dir, spec.opts.steamvr_ipc);
+    // VR runtimes only for VR sessions: mounted into a non-VR game they can break its
+    // graphics setup, and they are exposure it doesn't need.
+    let vr = if spec.opts.vr {
+        vr::discover(&home, &runtime_dir, spec.opts.steamvr_ipc)
+    } else {
+        vr::VrMounts::default()
+    };
     for w in &vr.warnings {
         warn!("{w}");
     }

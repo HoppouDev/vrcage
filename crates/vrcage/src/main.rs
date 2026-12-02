@@ -35,16 +35,18 @@ async fn main() -> Result<()> {
             no_vr,
             no_eac,
             proton,
-            opts,
+            mut opts,
             mut args,
         } => {
+            opts.vr = true; // always VRChat
             session::ensure_tools()?;
             let steam = command::steam_root()?;
             if no_vr {
                 args.insert(0, "--no-vr".into());
             }
             let inner = command::standalone(&steam, proton.as_deref(), no_eac, &args)?;
-            let extra_env = vec![
+            let mut extra_env = vr_env();
+            extra_env.extend([
                 (
                     "STEAM_COMPAT_CLIENT_INSTALL_PATH".into(),
                     steam.display().to_string(),
@@ -57,7 +59,7 @@ async fn main() -> Result<()> {
                         .display()
                         .to_string(),
                 ),
-            ];
+            ]);
             session::run(Spec {
                 app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
                 desktop: no_vr,
@@ -106,6 +108,9 @@ async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<
         if opts.steamvr_ipc {
             args.push("--steamvr-ipc".into());
         }
+        if opts.vr {
+            args.push("--vr".into());
+        }
         if opts.steam_client {
             args.push("--steam-client".into());
         }
@@ -130,12 +135,15 @@ async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<
         .or_else(|_| std::env::var("STEAM_COMPAT_APP_ID"))
         .context("Steam didn't say which game this is (no SteamAppId)")?;
     let vrchat = app_id == vrcage_sandbox::VRCHAT_APP_ID;
+    let mut opts = opts;
+    opts.vr |= vrchat;
     if no_eac && vrchat {
         command::skip_eac(&mut split.inner);
     }
     if vrchat {
         command::remember(&split.inner)?;
     }
+    let extra_env = if opts.vr { vr_env() } else { Vec::new() };
     // VRChat picks VR or desktop with --no-vr; other games are desktop games here.
     let desktop = !vrchat || command::desktop_mode(&split.inner);
     session::run(Spec {
@@ -143,8 +151,18 @@ async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<
         desktop,
         inner: split.inner,
         opts,
-        extra_env: Vec::new(),
+        extra_env,
         probe: false,
     })
     .await
+}
+
+/// Imports the host's OpenXR runtime into the Steam Linux Runtime, for VR sessions only:
+/// in other games DXVK would also request the runtime's Vulkan extensions, which can make
+/// device creation fail.
+fn vr_env() -> Vec<(String, String)> {
+    vec![(
+        "PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES".into(),
+        "1".into(),
+    )]
 }

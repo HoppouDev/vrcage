@@ -79,6 +79,7 @@ VRCage reads the active runtimes and passes in only what they need:
 | Monado | `$XDG_RUNTIME_DIR/monado_comp_ipc` as a read-only file, the OpenVR translation layer read-only. |
 | SteamVR | Its install read-only; with `--steamvr-ipc` also the host's `/dev/shm` (experimental, untested on hardware). |
 
+VR sessions are VRChat and games started with `--vr`; other games get no VR runtime at all.
 Without a configured runtime VRChat runs in desktop mode; a configured runtime that isn't running produces a warning.
 Proton only sets up OpenVR when `SteamGameId` is set, so it is set inside the sandbox.
 
@@ -87,6 +88,7 @@ Proton only sets up OpenVR when `SteamGameId` is set, so it is set inside the sa
 `vrcage steam %command%` works for any game Steam runs through the Steam Linux Runtime (Proton games and native games using a runtime).
 The app id comes from Steam (`SteamAppId`, or the reaper's `AppId=`), the install directory from `STEAM_COMPAT_INSTALL_PATH`.
 Each game gets its own prefix lock, overlay and private shader cache; non-VRChat games start gamescope fullscreen.
+VR runtimes (and the OpenXR runtime import into the Steam Linux Runtime) go only to VRChat, or to other games with `--vr`: in a non-VR game DXVK would also request the runtime's Vulkan extensions and can fail to create its device.
 `vrcage launch` and `vrcage probe` stay VRChat-specific.
 
 Games that need the Steam client (Steam DRM, `SteamAPI_Init` checks) only start with `--steam-client` (below).
