@@ -9,7 +9,11 @@ vrcage launch [--no-vr] [--no-eac]   # without Steam
 vrcage steam %command%               # as a game's Steam launch option (VRChat or any other)
 vrcage probe                         # check that nothing escapes
 vrcage ps | vrcage enter [--game]    # inspect a running sandbox
+vrcage ps --json                     # every session, for external tools
 ```
+
+`vrcage ps --json` lists each running session: its supervisor, app id, the game's X display as the host sees it (gamescope's), and every process with its PID in each PID namespace, host first.
+Tools that read the game from outside (overlays, memory readers) use it to find the game's window and match the PIDs X clients report from inside.
 
 ## Crates
 

@@ -84,8 +84,8 @@ async fn main() -> Result<()> {
             enter::run(game, pid)?;
             0
         }
-        Cmd::Ps { pid } => {
-            ps::run(pid)?;
+        Cmd::Ps { pid, json } => {
+            ps::run(pid, json)?;
             0
         }
         Cmd::Probe { opts } => probe::run(opts).await?,

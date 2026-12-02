@@ -127,12 +127,26 @@ async fn supervise(
         .join(".local/share/vrcage/shadercache")
         .join(&spec.app_id);
     std::fs::create_dir_all(&shader_cache)?;
+    let host_display = x_socket
+        .file_name()
+        .map(|n| format!(":{}", n.to_string_lossy().trim_start_matches('X')))
+        .context("gamescope's X socket has no name")?;
     // The private X server is display 0 inside its own network namespace; with the
     // host's (steam_client) it keeps its real number, see bwrap::args.
-    let display = match (spec.opts.steam_client, x_socket.file_name()) {
-        (true, Some(n)) => format!(":{}", n.to_string_lossy().trim_start_matches('X')),
-        _ => ":0".into(),
+    let display = if spec.opts.steam_client {
+        host_display.clone()
+    } else {
+        ":0".into()
     };
+    let session = crate::sessions::Session {
+        app_id: spec.app_id.clone(),
+        display: host_display,
+        steam_client: spec.opts.steam_client,
+    };
+    std::fs::write(
+        dir.join(crate::sessions::SESSION_FILE),
+        serde_json::to_vec(&session)?,
+    )?;
     let facts = Facts {
         env: env::sandbox_env(
             std::env::vars().chain(spec.extra_env),
