@@ -1,0 +1,29 @@
+# vrcage-sandbox
+
+What the sandbox sees.
+Discovery reads the filesystem; everything else turns a `Facts` struct into bubblewrap and pasta arguments without side effects, so the security invariants are unit-testable.
+The crate is synchronous.
+
+## Modules
+
+- `lib.rs`: `Facts`, the app id and the fixed fd numbers for the relay socket and the seccomp program.
+- `paths.rs`: Steam root, prefix, game and shader cache locations; the Steam runtime parts the sandbox may see; `~/.steam` symlinks.
+- `bwrap.rs`: the bwrap argument list.
+- `env.rs`: the sandbox environment (allowlist plus fixed settings).
+- `gpu.rs`: GPU device nodes and the sysfs entries Mesa needs.
+- `net.rs`: pasta arguments, default-route interfaces and the local-network blackhole plan.
+- `vr.rs`: OpenXR and OpenVR runtime discovery, API layers and runtime sockets.
+- `seccomp.rs`: the hand-written deny-list BPF program (x86_64 and i386).
+
+## Invariants
+
+- bwrap always gets `--unshare-all`, `--die-with-parent`, `--new-session`, `--clearenv` and `--seccomp`.
+- Never mount the Steam client (`linux32`, `linux64`, its pipe and pid files), `registry.vdf`, `config.vdf`, `userdata` or the overlay.
+- Never mount the session's runtime directory, X server or pulse server.
+- The Steam Linux Runtime and game directories sit behind throwaway overlays.
+- VR runtime sockets are single-file binds.
+
+## Testing
+
+`cargo test -p vrcage-sandbox` runs the unit tests, including `bwrap::security_invariants`.
+`cargo test -p vrcage-sandbox -- --ignored` also checks the seccomp program against the kernel (needs bubblewrap and python3).

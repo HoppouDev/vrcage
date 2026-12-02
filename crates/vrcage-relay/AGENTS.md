@@ -1,0 +1,24 @@
+# vrcage-relay
+
+The OSCQuery and OSC bridge between the sandbox and the host, on `vrchat_osc`.
+
+Each half runs `VRChatOsc` in its own network namespace and mirrors the other side's services as local proxies, named with the `-vrcage` suffix so a proxy never collides with what it mirrors.
+The inner half announces VRChat on the host; the host half announces host OSCQuery apps inside the sandbox.
+Apps without OSCQuery use VRChat's standard plain OSC ports (`OSC_IN`, `OSC_OUT`), carried over the same connection.
+
+## Modules
+
+- `lib.rs`: `run(Side, UnixStream)`, discovery, proxies, plain OSC and the avatar-change refresh of VRChat's tree.
+- `proto.rs`: `ServiceUp`, `Osc` and `PlainOsc` messages, length-prefixed JSON.
+- `state.rs`: discovery and trust bookkeeping without I/O.
+
+## Invariants
+
+- The inner half runs beside VRChat and is untrusted.
+- The host half only sends to services it discovered and verified itself (their OSCQuery tree fetch succeeded), caps proxies, and never opens or connects to anything the inner half names.
+- Proxy trees are snapshots; VRChat's is refetched on `/avatar/change`.
+
+## Testing
+
+`cargo test -p vrcage-relay` covers the message format, the trust rules and bundle inspection.
+End to end: a host OSCQuery app (such as poibox) discovers the sandboxed VRChat's proxy, and plain OSC reaches VRChat.

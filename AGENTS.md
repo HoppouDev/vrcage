@@ -2,58 +2,90 @@
 
 VRCage is a sandbox for running VRChat on Linux with minimum possible exposure to your system.
 
+## Usage
+
+```sh
+vrcage launch [--no-vr] [--no-eac]   # without Steam
+vrcage steam %command%               # as VRChat's Steam launch option
+vrcage probe                         # check that nothing escapes
+vrcage ps | vrcage enter [--game]    # inspect a running sandbox
+```
+
+## Crates
+
+- [`crates/vrcage`](crates/vrcage/AGENTS.md): the CLI, the session supervisor, host services and diagnostics.
+- [`crates/vrcage-sandbox`](crates/vrcage-sandbox/AGENTS.md): what the sandbox sees, as pure bubblewrap and pasta arguments.
+- [`crates/vrcage-relay`](crates/vrcage-relay/AGENTS.md): the OSCQuery and OSC bridge between the sandbox and the host.
+
+## How a session works
+
+The supervisor (`vrcage launch`, or `vrcage steam` running under Steam's reaper) owns every process of a session: a private audio server, gamescope as a private X server, the relay's host half and pasta. pasta gives the sandbox its own network namespace and runs `vrcage netns-setup`, which blackholes the local network, hands bwrap the relay connection and a seccomp filter as file descriptors, and execs bwrap.
+Inside, `vrcage inner` runs the relay's inner half and the Steam Linux Runtime, Proton and VRChat.
+When the game exits or its window closes, the supervisor stops everything, so nothing outlives a session and Steam returns to PLAY.
+
+## Invariants
+
+- Never load or reach the Steam client inside the sandbox: its IPC breaks across the PID namespace and aborts the game.
+  Wine's Steam client DLLs are disabled and VRChat logs in with its cached session.
+- Never mount the session's runtime directory, X server, pulse server or D-Bus.
+  The sandbox gets private servers instead.
+- Mount runtime sockets as single files, never their directories.
+- Never trust the relay's inner half.
+- Nothing a session starts may outlive the supervisor.
+- Docs and comments describe VRCage on its own terms and use named constants rather than literal port numbers.
+
 ## Dependencies
 
 Arch Linux packages:
 
 ```sh
-sudo pacman -S --needed bubblewrap passt gamescope pipewire pipewire-pulse python iproute2 procps-ng steam
+sudo pacman -S --needed bubblewrap passt gamescope pipewire pipewire-pulse steam
 ```
 
 | Package | Purpose |
 | --- | --- |
 | `bubblewrap` | The sandbox; 0.11 or newer for `--overlay-src` and `--tmp-overlay`. |
-| `passt` | `pasta`: the sandbox's own network namespace, OSC port forwards, `--outbound-if4`/`--outbound-if6`. |
+| `passt` | `pasta`: the sandbox's own network namespace with NAT only, outbound traffic bound to the default-route interfaces. |
 | `gamescope` | Private X server for Wine at the monitor's resolution and refresh rate, so the game never sees the session's X server. |
-| `pipewire`, `pipewire-pulse` | Private PipeWire-Pulse instance per launch with module loading disabled. |
-| `python` | The OSCQuery relay (standard library only). |
-| `iproute2` | `ip route` finds the default-route interface that pasta binds outbound traffic to. |
-| `procps-ng` | `pgrep`/`pkill` for the launch watcher and stale-file cleanup. |
+| `pipewire`, `pipewire-pulse` | Private pulse server per session with module loading disabled. |
 | `steam` | Installs VRChat, its Proton prefix, a Proton build and Steam Linux Runtime 4 (`SteamLinuxRuntime_4`, downloaded through Steam). |
 
 The kernel must provide `/dev/ntsync` (`linux` 6.14 or newer): without it Unity's garbage collector crashes under Proton 11.
-`bash`, `coreutils`, `gawk`, `sed` and `util-linux` (`nsenter`, for debugging) come with every Arch install.
-`gamemode` is optional: `gamemoderun` may wrap the launch, but its library is kept out of the sandbox.
+`iproute2` (`ip`, for the local-network blackholes) and `util-linux` (`nsenter`, for `vrcage enter`) come with every Arch install.
+`gamemode` is optional: `gamemoderun` may wrap the launch.
 
 ### Desktop independence
 
-VRCage must work on any Wayland compositor (KDE Plasma, GNOME, Sway, Hyprland and others).
-Do not depend on desktop-specific tools such as `kscreen-doctor`, `gnome-randr` or `wlr-randr`.
-Read the monitor's resolution and refresh rate from the compositor's `wl_output` (and `xdg-output`) protocol through the session's Wayland socket, using the highest-refresh output; fall back to 1920x1080 at 60 Hz.
+VRCage works on any Wayland compositor.
+The monitor's resolution and refresh rate come from the compositor's `wl_output` protocol (the highest-refresh current mode), falling back to 1920x1080 at 60 Hz.
+No desktop-specific tools.
 
 ### Proton
 
-Use whatever Proton the launch names: in Steam mode, the compatibility tool Steam selected; in standalone mode, a configurable path (any Steam-installed Proton or one under `compatibilitytools.d`).
-Mount that Proton read-only.
-Proton must be 11 or newer for ntsync.
+In Steam mode VRCage uses the Proton Steam selected and remembers it (`$XDG_STATE_HOME/vrcage/steam.json`); standalone launches reuse it, or take `--proton`.
+Proton is mounted read-only and must be 11 or newer for ntsync.
 
 ### VR runtimes
 
-VRCage must not depend on a specific VR runtime.
-It reads the user's active runtimes and passes into the sandbox only what that runtime needs:
+VRCage reads the active runtimes and passes in only what they need:
 
-- OpenXR: the runtime named by `~/.config/openxr/1/active_runtime.json` (or `/etc/xdg/openxr/1/active_runtime.json`).
-- OpenVR: the runtime listed in `~/.config/openvr/openvrpaths.vrpath`, which Proton's `vrclient` bridge loads.
+- OpenXR: `~/.config/openxr/1/active_runtime.json` (or `/etc/xdg/openxr/1/active_runtime.json`).
+- OpenVR: `~/.config/openvr/openvrpaths.vrpath`, which Proton's `vrclient` bridge loads.
+- User OpenXR API layers (`~/.local/share/openxr/1/api_layers`, `~/.config/openxr/1/api_layers`), manifests and libraries read-only.
 
-Supported setups, none of them required:
+| Setup | What the sandbox gets |
+| --- | --- |
+| WiVRn | `$XDG_RUNTIME_DIR/wivrn/comp_ipc` as a read-only file, the OpenVR translation layer read-only. |
+| Monado | `$XDG_RUNTIME_DIR/monado_comp_ipc` as a read-only file, the OpenVR translation layer read-only. |
+| SteamVR | Its install read-only; with `--steamvr-ipc` also the host's `/dev/shm` (experimental, untested on hardware). |
 
-| Setup | OpenVR runtime | OpenXR runtime | What the sandbox needs |
-| --- | --- | --- | --- |
-| SteamVR | SteamVR (`steamapps/common/SteamVR`) | SteamVR | SteamVR's install read-only and SteamVR's client IPC to `vrserver` on the host. |
-| WiVRn | `xrizer` or OpenComposite | WiVRn | WiVRn's `$XDG_RUNTIME_DIR/wivrn/comp_ipc` socket, read-only, and the OpenVR translation layer read-only. |
-| Monado | `xrizer` or OpenComposite | Monado | Monado's `$XDG_RUNTIME_DIR/monado_comp_ipc` socket, read-only, and the OpenVR translation layer read-only. |
+Without a configured runtime VRChat runs in desktop mode; a configured runtime that isn't running produces a warning.
+Proton only sets up OpenVR when `SteamGameId` is set, so it is set inside the sandbox.
 
-Without a configured runtime VRChat runs in desktop mode.
-Proton only sets up OpenVR when `SteamGameId` is set, so set it inside the sandbox even though the Steam client is never loaded there.
-Mount runtime sockets as single files, never their directories, so the game cannot replace a socket that host VR apps also use.
-SteamVR's IPC uses shared memory and process IDs across the sandbox boundary: verify which paths and namespaces it needs before sharing anything, and document any isolation it costs.
+## Known limits
+
+- The sandbox can create nested user namespaces (pressure-vessel needs them); with the GPU driver and ntsync that is the kernel surface left open.
+  A seccomp filter removes the most exploited interfaces.
+- Local-network isolation keeps the default gateway reachable, since it is usually also the DNS server.
+- A host DNS resolver on loopback (such as systemd-resolved's stub) is unreachable from the sandbox.
+- `vrchat_osc` binds proxies on all interfaces, as VRChat itself does.
