@@ -11,13 +11,15 @@ use tokio::process::Command;
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::{info, warn};
 use vrcage_relay::Side;
-use vrcage_sandbox::{APP_ID, Facts, bwrap, env, gpu, net, paths, vr};
+use vrcage_sandbox::{Facts, bwrap, env, gpu, net, paths, vr};
 
 use crate::cli::SandboxOpts;
 use crate::services;
 
 /// What to run in the sandbox.
 pub struct Spec {
+    /// Steam app id of the game.
+    pub app_id: String,
     /// Entry point, Proton and the game (or nothing extra for a probe).
     pub inner: Vec<String>,
     pub opts: SandboxOpts,
@@ -32,10 +34,15 @@ pub async fn run(spec: Spec) -> Result<i32> {
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let runtime_dir =
         PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
+    let game = std::env::var_os("STEAM_COMPAT_INSTALL_PATH")
+        .map(PathBuf::from)
+        .or_else(|| paths::game_dir_of(crate::command::game_part(&spec.inner)));
     let steam = paths::SteamPaths::discover(
         &home,
+        &spec.app_id,
         std::env::var_os("STEAM_COMPAT_CLIENT_INSTALL_PATH").map(PathBuf::from),
         std::env::var_os("STEAM_COMPAT_DATA_PATH").map(PathBuf::from),
+        game,
     )?;
     let entry = spec
         .inner
@@ -53,7 +60,7 @@ pub async fn run(spec: Spec) -> Result<i32> {
     std::fs::create_dir_all(&steam.compat)?;
     let prefix = std::fs::File::open(&steam.compat)?;
     let _lock = Flock::lock(prefix, FlockArg::LockExclusiveNonblock)
-        .map_err(|_| anyhow::anyhow!("VRChat is already running in a sandbox"))?;
+        .map_err(|_| anyhow::anyhow!("this game is already running in a sandbox"))?;
 
     let dir = session_dir(&runtime_dir)?;
     let result = supervise(spec, home, runtime_dir, steam, runtime, proton, &dir).await;
@@ -107,10 +114,16 @@ async fn supervise(
     for w in &vr.warnings {
         warn!("{w}");
     }
-    let shader_cache = home.join(".local/share/vrcage/shadercache");
+    let shader_cache = home
+        .join(".local/share/vrcage/shadercache")
+        .join(&spec.app_id);
     std::fs::create_dir_all(&shader_cache)?;
     let facts = Facts {
-        env: env::sandbox_env(std::env::vars().chain(spec.extra_env), APP_ID, &runtime_dir),
+        env: env::sandbox_env(
+            std::env::vars().chain(spec.extra_env),
+            &spec.app_id,
+            &runtime_dir,
+        ),
         steam_links: paths::steam_links(&home),
         gpu: gpu::discover(),
         wayland_socket: std::env::var_os("WAYLAND_DISPLAY").map(|w| runtime_dir.join(w)),

@@ -53,12 +53,13 @@ async fn main() -> Result<()> {
                     "STEAM_COMPAT_DATA_PATH".into(),
                     steam
                         .join("steamapps/compatdata")
-                        .join(vrcage_sandbox::APP_ID)
+                        .join(vrcage_sandbox::VRCHAT_APP_ID)
                         .display()
                         .to_string(),
                 ),
             ];
             session::run(Spec {
+                app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
                 desktop: no_vr,
                 inner,
                 opts,
@@ -90,9 +91,10 @@ async fn main() -> Result<()> {
     std::process::exit(code);
 }
 
-/// Steam mode. Steam's launch wrapper and reaper must stay on the host and be this
-/// process's ancestors, so the first call re-runs `vrcage steam` under them with only
-/// the sandboxed part; that second call is the supervisor.
+/// Steam mode, for any game Steam runs through the Steam Linux Runtime. Steam's launch
+/// wrapper and reaper must stay on the host and be this process's ancestors, so the
+/// first call re-runs `vrcage steam` under them with only the sandboxed part; that
+/// second call is the supervisor.
 async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<i32> {
     let mut split = command::split(&command)
         .context("not a Steam Linux Runtime launch; refusing to run unsandboxed")?;
@@ -110,21 +112,31 @@ async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<
         args.push("--".into());
         args.extend(split.inner);
         let exe = std::env::current_exe()?;
-        let (program, rest) = split.host.split_first().unwrap();
-        return Err(std::process::Command::new(program)
-            .args(rest)
-            .arg(exe)
-            .args(args)
-            .exec()
-            .into());
+        let mut cmd = std::process::Command::new(&split.host[0]);
+        cmd.args(&split.host[1..]).arg(exe).args(args);
+        // The reaper's `AppId=` names the game when Steam's environment doesn't.
+        if std::env::var_os("SteamAppId").is_none()
+            && let Some(id) = split.host.iter().find_map(|a| a.strip_prefix("AppId="))
+        {
+            cmd.env("SteamAppId", id);
+        }
+        return Err(cmd.exec().into());
     }
     session::ensure_tools()?;
-    if no_eac {
+    let app_id = std::env::var("SteamAppId")
+        .or_else(|_| std::env::var("STEAM_COMPAT_APP_ID"))
+        .context("Steam didn't say which game this is (no SteamAppId)")?;
+    let vrchat = app_id == vrcage_sandbox::VRCHAT_APP_ID;
+    if no_eac && vrchat {
         command::skip_eac(&mut split.inner);
     }
-    command::remember(&split.inner)?;
-    let desktop = command::desktop_mode(&split.inner);
+    if vrchat {
+        command::remember(&split.inner)?;
+    }
+    // VRChat picks VR or desktop with --no-vr; other games are desktop games here.
+    let desktop = !vrchat || command::desktop_mode(&split.inner);
     session::run(Spec {
+        app_id,
         desktop,
         inner: split.inner,
         opts,

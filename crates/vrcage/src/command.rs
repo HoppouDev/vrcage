@@ -44,6 +44,20 @@ pub fn skip_eac(inner: &mut [String]) {
     }
 }
 
+/// The game part of the sandboxed command: what follows the runtime's `--` and, for
+/// Proton games, Proton and its verb.
+pub fn game_part(inner: &[String]) -> &[String] {
+    let Some(sep) = inner.iter().position(|a| a == "--") else {
+        return &[];
+    };
+    let rest = &inner[sep + 1..];
+    if rest.first().is_some_and(|a| a.ends_with("/proton")) {
+        rest.get(2..).unwrap_or_default()
+    } else {
+        rest
+    }
+}
+
 pub fn desktop_mode(inner: &[String]) -> bool {
     inner.iter().any(|a| a == "--no-vr")
 }
@@ -163,6 +177,10 @@ fn splits_steam_command_and_skips_eac() {
     assert_eq!(
         proton_of(&s.inner).unwrap(),
         Path::new("/usr/share/steam/compatibilitytools.d/proton-x/proton")
+    );
+    assert_eq!(
+        game_part(&s.inner)[0],
+        "/s/steamapps/common/VRChat/launch.exe"
     );
     skip_eac(&mut s.inner);
     assert_eq!(s.inner[5], "/s/steamapps/common/VRChat/VRChat.exe");

@@ -4,35 +4,44 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
-use crate::APP_ID;
-
 #[derive(Debug, Clone)]
 pub struct SteamPaths {
     /// Steam install root (resolved, no symlinks).
     pub root: PathBuf,
-    /// VRChat's Proton prefix directory (`compatdata/<app id>`).
+    /// The game's Proton prefix directory (`compatdata/<app id>`).
     pub compat: PathBuf,
-    /// VRChat's install directory.
+    /// The game's install directory.
     pub game: PathBuf,
-    /// VRChat's directory in Steam's shader cache.
+    /// The game's directory in Steam's shader cache.
     pub shader_cache: PathBuf,
 }
 
 impl SteamPaths {
-    /// `root` and `compat` come from Steam's environment when it launched us.
-    pub fn discover(home: &Path, root: Option<PathBuf>, compat: Option<PathBuf>) -> Result<Self> {
+    /// `root`, `compat` and `game` come from Steam's environment when it launched us;
+    /// without them only VRChat's locations are known.
+    pub fn discover(
+        home: &Path,
+        app_id: &str,
+        root: Option<PathBuf>,
+        compat: Option<PathBuf>,
+        game: Option<PathBuf>,
+    ) -> Result<Self> {
         let root = root.unwrap_or_else(|| home.join(".local/share/Steam"));
         let root = root
             .canonicalize()
             .with_context(|| format!("Steam not found at {}", root.display()))?;
         let apps = root.join("steamapps");
-        let game = apps.join("common/VRChat");
+        let game = match game {
+            Some(g) => g,
+            None if app_id == crate::VRCHAT_APP_ID => apps.join("common/VRChat"),
+            None => bail!("don't know where app {app_id} is installed"),
+        };
         if !game.is_dir() {
-            bail!("VRChat is not installed at {}", game.display());
+            bail!("{} is not installed", game.display());
         }
         Ok(Self {
-            compat: compat.unwrap_or_else(|| apps.join("compatdata").join(APP_ID)),
-            shader_cache: apps.join("shadercache").join(APP_ID),
+            compat: compat.unwrap_or_else(|| apps.join("compatdata").join(app_id)),
+            shader_cache: apps.join("shadercache").join(app_id),
             game,
             root,
         })
@@ -65,4 +74,27 @@ pub fn steam_links(home: &Path) -> Vec<(PathBuf, PathBuf)> {
     dir.flatten()
         .filter_map(|e| Some((e.path().read_link().ok()?, e.path())))
         .collect()
+}
+
+/// The install directory in the game part of a Steam command (what follows the runtime
+/// and Proton): the `steamapps/common/<name>` prefix of the first argument that has one.
+pub fn game_dir_of(args: &[String]) -> Option<PathBuf> {
+    args.iter().find_map(|a| {
+        let (base, rest) = a.split_once("/steamapps/common/")?;
+        let name = rest.split('/').next().filter(|n| !n.is_empty())?;
+        Some(PathBuf::from(format!("{base}/steamapps/common/{name}")))
+    })
+}
+
+#[test]
+fn finds_the_game_dir_in_a_steam_command() {
+    let game = [
+        "/s/steamapps/common/Half-Life 2/hl2.exe".to_owned(),
+        "-novid".to_owned(),
+    ];
+    assert_eq!(
+        game_dir_of(&game).unwrap(),
+        Path::new("/s/steamapps/common/Half-Life 2")
+    );
+    assert!(game_dir_of(&["-novid".to_owned()]).is_none());
 }

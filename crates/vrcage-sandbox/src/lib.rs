@@ -13,8 +13,8 @@ pub mod vr;
 
 use std::path::PathBuf;
 
-/// VRChat's Steam app id.
-pub const APP_ID: &str = "438100";
+/// VRChat's Steam app id: the app `vrcage launch` and `vrcage probe` run.
+pub const VRCHAT_APP_ID: &str = "438100";
 /// File descriptor the relay socket is placed on before bwrap starts.
 pub const RELAY_FD: i32 = 3;
 /// File descriptor the seccomp program is placed on before bwrap starts.

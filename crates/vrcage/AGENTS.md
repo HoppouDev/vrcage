@@ -7,7 +7,7 @@ The CLI binary: starts sessions, supervises them and inspects running sandboxes.
 - `main.rs`: tracing setup (`RUST_LOG`, default `info`, to stderr) and dispatch.
 - `cli.rs`: clap commands.
   `launch`, `steam`, `enter`, `ps`, `probe`, plus the hidden `inner` and `netns-setup`.
-- `command.rs`: Steam's `%command%` split at the Steam Linux Runtime entry point, the no-EAC swap, standalone command assembly and the remembered Steam launch.
+- `command.rs`: Steam's `%command%` split at the Steam Linux Runtime entry point, the game part of the command, the Steam root, the no-EAC swap, standalone command assembly and the remembered VRChat Steam launch.
 - `session.rs`: the supervisor.
   Takes the prefix lock, creates the private session directory, starts the services concurrently, spawns pasta, accepts the single relay connection, and stops everything when the game exits, the window closes or a signal arrives.
 - `services.rs`: the private pulse server (embedded config, module loading off), gamescope as the private X server, and the monitor mode from `wl_output`.

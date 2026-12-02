@@ -28,6 +28,7 @@ pub async fn run(opts: SandboxOpts) -> Result<i32> {
     let mut inner = vec![entry.display().to_string(), game.display().to_string()];
     inner.extend(other_host_addresses().iter().map(IpAddr::to_string));
     let code = session::run(Spec {
+        app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
         inner,
         opts,
         extra_env: Vec::new(),

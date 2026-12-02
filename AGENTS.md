@@ -6,7 +6,7 @@ VRCage is a sandbox for running VRChat on Linux with minimum possible exposure t
 
 ```sh
 vrcage launch [--no-vr] [--no-eac]   # without Steam
-vrcage steam %command%               # as VRChat's Steam launch option
+vrcage steam %command%               # as a game's Steam launch option (VRChat or any other)
 vrcage probe                         # check that nothing escapes
 vrcage ps | vrcage enter [--game]    # inspect a running sandbox
 ```
@@ -81,6 +81,16 @@ VRCage reads the active runtimes and passes in only what they need:
 
 Without a configured runtime VRChat runs in desktop mode; a configured runtime that isn't running produces a warning.
 Proton only sets up OpenVR when `SteamGameId` is set, so it is set inside the sandbox.
+
+## Other Steam games
+
+`vrcage steam %command%` works for any game Steam runs through the Steam Linux Runtime (Proton games and native games using a runtime).
+The app id comes from Steam (`SteamAppId`, or the reaper's `AppId=`), the install directory from `STEAM_COMPAT_INSTALL_PATH`.
+Each game gets its own prefix lock, overlay and private shader cache; non-VRChat games start gamescope fullscreen.
+`vrcage launch` and `vrcage probe` stay VRChat-specific.
+
+Games that need the Steam client (Steam DRM, `SteamAPI_Init` checks) do not start: the sandbox never reaches the Steam client.
+Native games that Steam starts without the Steam Linux Runtime are refused rather than run unsandboxed.
 
 ## Known limits
 
