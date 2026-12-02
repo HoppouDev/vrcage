@@ -76,6 +76,19 @@ pub fn remember(inner: &[String]) -> Result<()> {
     Ok(())
 }
 
+fn last_steam() -> Option<LastSteam> {
+    std::fs::read(last_steam_file())
+        .ok()
+        .and_then(|b| serde_json::from_slice(&b).ok())
+}
+
+/// The Steam Linux Runtime entry point the last Steam launch used, or the default one.
+pub fn entry_point(steam: &Path) -> PathBuf {
+    last_steam()
+        .map(|l| l.entry_point)
+        .unwrap_or_else(|| steam.join("steamapps/common/SteamLinuxRuntime_4/_v2-entry-point"))
+}
+
 /// The command Steam would run, for launches without Steam.
 pub fn standalone(
     steam: &Path,
@@ -83,13 +96,8 @@ pub fn standalone(
     no_eac: bool,
     args: &[String],
 ) -> Result<Vec<String>> {
-    let last: Option<LastSteam> = std::fs::read(last_steam_file())
-        .ok()
-        .and_then(|b| serde_json::from_slice(&b).ok());
-    let entry = last
-        .as_ref()
-        .map(|l| l.entry_point.clone())
-        .unwrap_or_else(|| steam.join("steamapps/common/SteamLinuxRuntime_4/_v2-entry-point"));
+    let last = last_steam();
+    let entry = entry_point(steam);
     let proton = match proton {
         Some(p) if p.is_dir() => p.join("proton"),
         Some(p) => p.to_owned(),

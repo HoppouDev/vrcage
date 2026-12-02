@@ -10,11 +10,14 @@ use tracing::warn;
 use vrcage_relay::Side;
 use vrcage_sandbox::RELAY_FD;
 
-pub async fn run(command: &[String]) -> Result<i32> {
+pub async fn run(probe: bool, command: &[String]) -> Result<i32> {
     // netns-setup placed the relay connection on RELAY_FD before bwrap started.
     let std = unsafe { std::os::unix::net::UnixStream::from_raw_fd(RELAY_FD) };
     std.set_nonblocking(true)?;
     let stream = UnixStream::from_std(std)?;
+    if probe {
+        return crate::probe::inside(stream, command).await;
+    }
     tokio::spawn(async move {
         if let Err(e) = vrcage_relay::run(Side::Inner, stream).await {
             warn!("relay: {e:#}");

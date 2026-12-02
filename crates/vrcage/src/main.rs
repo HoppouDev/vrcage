@@ -1,14 +1,18 @@
 mod cli;
 mod command;
+mod enter;
 mod inner;
 mod netns;
+mod probe;
+mod ps;
 mod services;
 mod session;
+mod sessions;
 
 use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
 use clap::Parser;
 use tracing_subscriber::EnvFilter;
 
@@ -71,12 +75,20 @@ async fn main() -> Result<()> {
             opts,
             command,
         } => steam(no_eac, opts, command).await?,
-        Cmd::Inner { command, .. } => inner::run(&command).await?,
+        Cmd::Inner { probe, command } => inner::run(probe, &command).await?,
         Cmd::NetnsSetup { relay, bwrap } => {
             netns::run(&relay, &bwrap)?;
             0
         }
-        Cmd::Enter { .. } | Cmd::Ps { .. } | Cmd::Probe { .. } => bail!("not implemented yet"),
+        Cmd::Enter { game, pid } => {
+            enter::run(game, pid)?;
+            0
+        }
+        Cmd::Ps { pid } => {
+            ps::run(pid)?;
+            0
+        }
+        Cmd::Probe { opts } => probe::run(opts).await?,
     };
     std::process::exit(code);
 }
