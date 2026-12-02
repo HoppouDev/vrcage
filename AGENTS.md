@@ -103,7 +103,7 @@ The Steam client tracks games by PID, so this mode gives up isolation:
   A Landlock domain (Landlock ABI 6, Linux 6.12 or newer) denies it everything else there (`root`, `cwd`, `environ`, `fd` links, `maps`, `mem`), signals to outside processes and abstract unix sockets outside the sandbox; without Landlock a warning says so.
 - It shares the host's `/dev/shm` and network namespace (pasta always adds a PID namespace, so it is skipped), with no local-network blackholes or OSC relay; VRChat reaches OSC apps directly.
 - The Steam client library, its pipe and pid files and `registry.vdf` are mounted read-only; Steam's config, login and user data still are not.
-- The private X server keeps its real display number, since the host's abstract X sockets are reachable.
+- The private X server gets a display number no host X server uses: the host's abstract X sockets are in reach but denied by Landlock, and X clients only fall back to the mounted socket file when no abstract socket answers.
 
 Everything else stays: the filesystem view, seccomp, the environment allowlist, the private audio and X servers and the throwaway overlays.
 `vrcage probe` checks the default mode only.

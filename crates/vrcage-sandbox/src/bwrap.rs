@@ -57,14 +57,8 @@ pub fn args(f: &Facts) -> Vec<OsString> {
 
     // Private servers, mounted where clients look for them.
     a.bind("--ro-bind", &f.pulse_socket, &rt.join("pulse/native"));
-    // In the host's network namespace (`steam_client`) X clients reach the host's
-    // abstract X sockets first, so the private server keeps its real display number.
-    let x_target = if f.steam_client {
-        f.x_socket.as_path()
-    } else {
-        Path::new("/tmp/.X11-unix/X0")
-    };
-    a.bind("--ro-bind", &f.x_socket, x_target);
+    let x_target = format!("/tmp/.X11-unix/X{}", f.x_display);
+    a.bind("--ro-bind", &f.x_socket, Path::new(&x_target));
 
     // VR: runtime sockets as single files, so the game can't swap in its own.
     for p in &f.vr.ro {
@@ -175,6 +169,7 @@ fn facts() -> Facts {
         },
         pulse_socket: s("/run/user/1000/vrcage-pulse-1.sock"),
         x_socket: s("/tmp/.X11-unix/X3"),
+        x_display: 0,
         shader_cache: s("/home/u/.local/share/vrcage/shadercache"),
         shares: vec![],
         env: vec![("HOME".into(), "/home/u".into())],

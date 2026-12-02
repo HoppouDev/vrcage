@@ -127,12 +127,14 @@ async fn supervise(
         .join(".local/share/vrcage/shadercache")
         .join(&spec.app_id);
     std::fs::create_dir_all(&shader_cache)?;
-    // The private X server is display 0 inside its own network namespace; with the
-    // host's (steam_client) it keeps its real number, see bwrap::args.
-    let display = match (spec.opts.steam_client, x_socket.file_name()) {
-        (true, Some(n)) => format!(":{}", n.to_string_lossy().trim_start_matches('X')),
-        _ => ":0".into(),
+    // The private X server is display 0 inside its own network namespace; in the
+    // host's (steam_client) it needs a number no host X server uses.
+    let x_display = if spec.opts.steam_client {
+        vrcage_sandbox::unused_display(&std::fs::read_to_string("/proc/net/unix")?)
+    } else {
+        0
     };
+    let display = format!(":{x_display}");
     let facts = Facts {
         env: env::sandbox_env(
             std::env::vars().chain(spec.extra_env),
@@ -154,6 +156,7 @@ async fn supervise(
         vr,
         pulse_socket,
         x_socket,
+        x_display,
         shader_cache,
     };
 
