@@ -14,6 +14,8 @@ pub struct SteamPaths {
     pub game: PathBuf,
     /// The game's directory in Steam's shader cache.
     pub shader_cache: PathBuf,
+    /// The game's Workshop downloads, in the game's library.
+    pub workshop: PathBuf,
 }
 
 impl SteamPaths {
@@ -39,8 +41,16 @@ impl SteamPaths {
         if !game.is_dir() {
             bail!("{} is not installed", game.display());
         }
+        // <library>/steamapps/common/<game> → <library>/steamapps/workshop/content/<app id>
+        let workshop = game
+            .parent()
+            .and_then(Path::parent)
+            .unwrap_or(&apps)
+            .join("workshop/content")
+            .join(app_id);
         Ok(Self {
             compat: compat.unwrap_or_else(|| apps.join("compatdata").join(app_id)),
+            workshop,
             shader_cache: apps.join("shadercache").join(app_id),
             game,
             root,

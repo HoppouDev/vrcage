@@ -99,6 +99,8 @@ pub fn args(f: &Facts) -> Vec<OsString> {
     // would persist into later launches: both get a throwaway layer.
     a.overlay(&f.runtime);
     a.overlay(&f.steam.game);
+    // Steam downloads Workshop items; the game only reads them.
+    a.same_path("--ro-bind-try", &f.steam.workshop);
     a.same_path("--bind", &f.steam.compat);
     a.bind("--bind", &f.shader_cache, &f.steam.shader_cache);
     a.same_path("--ro-bind", &f.exe);
@@ -157,6 +159,7 @@ fn facts() -> Facts {
             compat: s("/home/u/.local/share/Steam/steamapps/compatdata/438100"),
             game: s("/home/u/.local/share/Steam/steamapps/common/VRChat"),
             shader_cache: s("/home/u/.local/share/Steam/steamapps/shadercache/438100"),
+            workshop: s("/home/u/.local/share/Steam/steamapps/workshop/content/438100"),
         },
         runtime: s("/home/u/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4"),
         proton: Some(s("/usr/share/steam/compatibilitytools.d/proton")),
@@ -217,6 +220,17 @@ fn security_invariants() {
     assert!(!args.iter().any(|a| a.contains("wayland")));
     // The VR socket is a file bind, not its directory.
     assert!(mounted("/run/user/1000/wivrn/comp_ipc") && !mounted("/run/user/1000/wivrn"));
+    // Workshop items are read-only.
+    let workshop = "/home/u/.local/share/Steam/steamapps/workshop/content/438100";
+    assert!(
+        args.windows(2)
+            .any(|w| w[0] == "--ro-bind-try" && w[1] == workshop)
+    );
+    assert!(
+        !args
+            .windows(2)
+            .any(|w| w[0] == "--bind" && w[1] == workshop)
+    );
     // The runtime and game folders are overlays, never writable binds.
     assert!(
         !args

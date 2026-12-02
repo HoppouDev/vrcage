@@ -87,7 +87,7 @@ Proton only sets up OpenVR when `SteamGameId` is set, so it is set inside the sa
 
 `vrcage steam %command%` works for any game Steam runs through the Steam Linux Runtime (Proton games and native games using a runtime).
 The app id comes from Steam (`SteamAppId`, or the reaper's `AppId=`), the install directory from `STEAM_COMPAT_INSTALL_PATH`.
-Each game gets its own prefix lock, overlay and private shader cache; non-VRChat games start gamescope fullscreen.
+Each game gets its own prefix lock, overlay, private shader cache and read-only Workshop downloads; non-VRChat games start gamescope fullscreen.
 VR runtimes (and the OpenXR runtime import into the Steam Linux Runtime) go only to VRChat, or to other games with `--vr`: in a non-VR game DXVK would also request the runtime's Vulkan extensions and can fail to create its device.
 `vrcage launch` and `vrcage probe` stay VRChat-specific.
 
