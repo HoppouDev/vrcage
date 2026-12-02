@@ -49,4 +49,8 @@ pub struct Facts {
     pub shares: Vec<PathBuf>,
     /// The complete sandbox environment.
     pub env: Vec<(String, String)>,
+    /// Let the game reach the Steam client. Costs isolation: the sandbox shares the
+    /// host's process namespace and `/dev/shm`, so the game can see host processes
+    /// and, through `/proc/<pid>/root`, read what they can.
+    pub steam_client: bool,
 }

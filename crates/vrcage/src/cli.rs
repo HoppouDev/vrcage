@@ -21,6 +21,10 @@ pub struct SandboxOpts {
     /// Let VRChat reach SteamVR; shares the host's /dev/shm (experimental).
     #[arg(long)]
     pub steamvr_ipc: bool,
+    /// Let the game reach the Steam client (Steam login, achievements, DRM). Weakens the
+    /// sandbox: it shares the host's process list and /dev/shm.
+    #[arg(long)]
+    pub steam_client: bool,
 }
 
 #[derive(Subcommand)]

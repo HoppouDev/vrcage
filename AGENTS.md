@@ -89,8 +89,21 @@ The app id comes from Steam (`SteamAppId`, or the reaper's `AppId=`), the instal
 Each game gets its own prefix lock, overlay and private shader cache; non-VRChat games start gamescope fullscreen.
 `vrcage launch` and `vrcage probe` stay VRChat-specific.
 
-Games that need the Steam client (Steam DRM, `SteamAPI_Init` checks) do not start: the sandbox never reaches the Steam client.
+Games that need the Steam client (Steam DRM, `SteamAPI_Init` checks) only start with `--steam-client` (below).
 Native games that Steam starts without the Steam Linux Runtime are refused rather than run unsandboxed.
+
+## Steam client (`--steam-client`)
+
+Opt-in, for Steam login, achievements, overlay-free Steam API use and Steam DRM: `vrcage steam --steam-client %command%`.
+The Steam client tracks games by PID, so this mode gives up isolation:
+
+- The sandbox shares the host's PID namespace and `/proc`: the game can see your processes and, through `/proc/<pid>/root`, read files they can reach.
+- It shares the host's `/dev/shm` and network namespace (pasta always adds a PID namespace, so it is skipped), with no local-network blackholes or OSC relay; VRChat reaches OSC apps directly.
+- The Steam client library, its pipe and pid files and `registry.vdf` are mounted read-only; Steam's config, login and user data still are not.
+- The private X server keeps its real display number, since the host's abstract X sockets are reachable.
+
+Everything else stays: the filesystem view, seccomp, the environment allowlist, the private audio and X servers and the throwaway overlays.
+`vrcage probe` checks the default mode only.
 
 ## Known limits
 

@@ -106,6 +106,9 @@ async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<
         if opts.steamvr_ipc {
             args.push("--steamvr-ipc".into());
         }
+        if opts.steam_client {
+            args.push("--steam-client".into());
+        }
         for s in &opts.shares {
             args.extend(["--share".into(), s.display().to_string()]);
         }

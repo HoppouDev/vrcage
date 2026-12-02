@@ -1,5 +1,6 @@
 //! The supervisor: owns every process of a session and tears all of it down together.
 
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -7,11 +8,11 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use nix::fcntl::{Flock, FlockArg};
 use tokio::net::UnixListener;
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::{info, warn};
 use vrcage_relay::Side;
-use vrcage_sandbox::{Facts, bwrap, env, gpu, net, paths, vr};
+use vrcage_sandbox::{Facts, SECCOMP_FD, bwrap, env, gpu, net, paths, seccomp, vr};
 
 use crate::cli::SandboxOpts;
 use crate::services;
@@ -101,15 +102,17 @@ async fn supervise(
     let mut term = signal(SignalKind::terminate())?;
     let mut int = signal(SignalKind::interrupt())?;
     let exe = std::env::current_exe()?;
-    let relay_path = dir.join("relay.sock");
-    let listener = UnixListener::bind(&relay_path)?;
-    std::fs::set_permissions(&relay_path, std::fs::Permissions::from_mode(0o600))?;
 
     let (pulse, gamescope) =
         tokio::join!(services::pulse(dir), services::gamescope(dir, spec.desktop));
     let (mut pulse, pulse_socket) = pulse?;
     let (mut gamescope, x_socket) = gamescope?;
 
+    if spec.opts.steam_client {
+        warn!(
+            "--steam-client: the game can see your processes and read files through them (/proc), and shares /dev/shm"
+        );
+    }
     let vr = vr::discover(&home, &runtime_dir, spec.opts.steamvr_ipc);
     for w in &vr.warnings {
         warn!("{w}");
@@ -118,12 +121,21 @@ async fn supervise(
         .join(".local/share/vrcage/shadercache")
         .join(&spec.app_id);
     std::fs::create_dir_all(&shader_cache)?;
+    // The private X server is display 0 inside its own network namespace; with the
+    // host's (steam_client) it keeps its real number, see bwrap::args.
+    let display = match (spec.opts.steam_client, x_socket.file_name()) {
+        (true, Some(n)) => format!(":{}", n.to_string_lossy().trim_start_matches('X')),
+        _ => ":0".into(),
+    };
     let facts = Facts {
         env: env::sandbox_env(
             std::env::vars().chain(spec.extra_env),
             &spec.app_id,
             &runtime_dir,
+            &display,
+            spec.opts.steam_client,
         ),
+        steam_client: spec.opts.steam_client,
         steam_links: paths::steam_links(&home),
         gpu: gpu::discover(),
         wayland_socket: std::env::var_os("WAYLAND_DISPLAY").map(|w| runtime_dir.join(w)),
@@ -140,6 +152,45 @@ async fn supervise(
         shader_cache,
     };
 
+    let (mut sandbox, relay) = if spec.opts.steam_client {
+        // No pasta (it always adds a PID namespace) and no relay: the game shares the
+        // host's network and reaches OSC apps directly.
+        (spawn_bwrap(&facts, &spec.inner)?, None)
+    } else {
+        let (pasta, relay) = spawn_pasta(&facts, &spec.inner, spec.probe, &exe, dir).await?;
+        (pasta, Some(relay))
+    };
+
+    let code = tokio::select! {
+        status = sandbox.wait() => status?.code().unwrap_or(1),
+        _ = gamescope.wait() => {
+            info!("window closed, stopping the sandbox");
+            stop(&mut sandbox).await
+        }
+        _ = term.recv() => stop(&mut sandbox).await,
+        _ = int.recv() => stop(&mut sandbox).await,
+    };
+    if let Some(relay) = relay {
+        relay.abort();
+    }
+    let _ = gamescope.start_kill();
+    let _ = pulse.start_kill();
+    let _ = tokio::join!(gamescope.wait(), pulse.wait());
+    Ok(code)
+}
+
+/// The normal sandbox: pasta in front (own network namespace), `netns-setup`, bwrap,
+/// then `vrcage inner`. Returns pasta and the host relay once the inner half connected.
+async fn spawn_pasta(
+    facts: &Facts,
+    inner: &[String],
+    probe: bool,
+    exe: &Path,
+    dir: &Path,
+) -> Result<(Child, tokio::task::JoinHandle<()>)> {
+    let relay_path = dir.join("relay.sock");
+    let listener = UnixListener::bind(&relay_path)?;
+    std::fs::set_permissions(&relay_path, std::fs::Permissions::from_mode(0o600))?;
     let route4 = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
     let route6 = std::fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
     let mut pasta = Command::new("pasta");
@@ -149,19 +200,19 @@ async fn supervise(
             net::default_if6(&route6).as_deref(),
         ))
         .arg("--")
-        .arg(&exe)
+        .arg(exe)
         .arg("netns-setup")
         .arg("--relay")
         .arg(&relay_path)
         .arg("--")
-        .args(bwrap::args(&facts))
+        .args(bwrap::args(facts))
         .arg("--")
-        .arg(&exe)
+        .arg(exe)
         .arg("inner");
-    if spec.probe {
+    if probe {
         pasta.arg("--probe");
     }
-    pasta.arg("--").args(&spec.inner).kill_on_drop(true);
+    pasta.arg("--").args(inner).kill_on_drop(true);
     let mut pasta = pasta.spawn().context("starting pasta")?;
 
     // Exactly one connection: the inner half. The socket file goes away right after.
@@ -179,24 +230,41 @@ async fn supervise(
         }
     });
 
-    let code = tokio::select! {
-        status = pasta.wait() => status?.code().unwrap_or(1),
-        _ = gamescope.wait() => {
-            info!("window closed, stopping the sandbox");
-            stop(&mut pasta).await
-        }
-        _ = term.recv() => stop(&mut pasta).await,
-        _ = int.recv() => stop(&mut pasta).await,
-    };
-    relay.abort();
-    let _ = gamescope.start_kill();
-    let _ = pulse.start_kill();
-    let _ = tokio::join!(gamescope.wait(), pulse.wait());
-    Ok(code)
+    Ok((pasta, relay))
 }
 
-/// Ending pasta ends bwrap (`--die-with-parent`) and with it the whole sandbox.
-async fn stop(pasta: &mut tokio::process::Child) -> i32 {
+/// `--steam-client`: bwrap straight from the supervisor, in the host's network and PID
+/// namespaces, with the seccomp program on its fd.
+fn spawn_bwrap(facts: &Facts, inner: &[String]) -> Result<Child> {
+    let (reader, mut writer) = std::io::pipe()?;
+    std::io::Write::write_all(&mut writer, &seccomp::bpf_bytes())?;
+    drop(writer);
+    let fd = reader.as_raw_fd();
+    let mut cmd = Command::new("bwrap");
+    cmd.args(bwrap::args(facts))
+        .arg("--")
+        .args(inner)
+        .kill_on_drop(true);
+    // SAFETY: only async-signal-safe calls between fork and exec.
+    unsafe {
+        cmd.pre_exec(move || {
+            // dup2 clears close-on-exec on the target; a no-op if already in place.
+            if fd != SECCOMP_FD && nix::libc::dup2(fd, SECCOMP_FD) < 0 {
+                return Err(std::io::Error::last_os_error());
+            }
+            if fd == SECCOMP_FD {
+                nix::libc::fcntl(fd, nix::libc::F_SETFD, 0);
+            }
+            Ok(())
+        });
+    }
+    let child = cmd.spawn().context("starting bwrap")?;
+    drop(reader);
+    Ok(child)
+}
+
+/// Ending pasta (or bwrap itself) ends bwrap's sandbox (`--die-with-parent`).
+async fn stop(pasta: &mut Child) -> i32 {
     if let Some(pid) = pasta.id() {
         let _ = nix::sys::signal::kill(
             nix::unistd::Pid::from_raw(pid as i32),

@@ -43,8 +43,9 @@ const ALLOW: &[&str] = &[
     "ENABLE_VKBASALT",
 ];
 
-/// Wine must not load its Steam client bridge: the Steam client is unreachable from the
-/// sandbox (its IPC breaks across the PID namespace and aborts the game).
+/// Without `--steam-client`, Wine must not load its Steam client bridge: the Steam client
+/// is unreachable from the sandbox (its IPC breaks across the PID namespace and aborts
+/// the game).
 const NO_STEAM_CLIENT: &str = "steamclient64,steamclient,lsteamclient=d";
 
 fn allowed(name: &str) -> bool {
@@ -59,24 +60,30 @@ pub fn sandbox_env(
     host: impl IntoIterator<Item = (String, String)>,
     app_id: &str,
     runtime_dir: &Path,
+    display: &str,
+    steam_client: bool,
 ) -> Vec<(String, String)> {
     let mut env: Vec<(String, String)> = host.into_iter().filter(|(k, _)| allowed(k)).collect();
-    let overrides = env
-        .iter()
-        .find(|(k, _)| k == "WINEDLLOVERRIDES")
-        .map(|(_, v)| format!("{v};{NO_STEAM_CLIENT}"))
-        .unwrap_or_else(|| NO_STEAM_CLIENT.into());
-    env.retain(|(k, _)| k != "WINEDLLOVERRIDES");
+    if steam_client {
+        env.push(("SteamAppId".into(), app_id.to_owned()));
+    } else {
+        let overrides = env
+            .iter()
+            .find(|(k, _)| k == "WINEDLLOVERRIDES")
+            .map(|(_, v)| format!("{v};{NO_STEAM_CLIENT}"))
+            .unwrap_or_else(|| NO_STEAM_CLIENT.into());
+        env.retain(|(k, _)| k != "WINEDLLOVERRIDES");
+        env.push(("WINEDLLOVERRIDES".into(), overrides));
+    }
     env.extend(
         [
             // Proton only sets up OpenVR when this is set.
             ("SteamGameId", app_id.to_owned()),
-            ("DISPLAY", ":0".into()),
+            ("DISPLAY", display.to_owned()),
             (
                 "PULSE_SERVER",
                 format!("unix:{}/pulse/native", runtime_dir.display()),
             ),
-            ("WINEDLLOVERRIDES", overrides),
             ("PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES", "1".into()),
             ("IPC_IGNORE_VERSION", "1".into()),
         ]
@@ -99,7 +106,7 @@ fn only_allowlisted_variables_and_fixed_settings_get_in() {
         ("SteamAppId", "438100"),
     ]
     .map(|(k, v)| (k.to_owned(), v.to_owned()));
-    let env = sandbox_env(host, "438100", Path::new("/run/user/1000"));
+    let env = sandbox_env(host, "438100", Path::new("/run/user/1000"), ":0", false);
     let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     assert_eq!(get("HOME"), Some("/home/u"));
     assert_eq!(get("LC_ALL"), Some("C"));

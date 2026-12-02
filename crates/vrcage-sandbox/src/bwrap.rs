@@ -10,13 +10,18 @@ pub fn args(f: &Facts) -> Vec<OsString> {
     let mut a = Args::default();
     let rt = &f.runtime_dir;
 
-    a.raw([
-        "--unshare-all",
-        "--share-net", // the network namespace is pasta's
-        "--die-with-parent",
-        "--new-session",
-        "--clearenv",
-    ]);
+    if f.steam_client {
+        // Everything but the PID namespace: the Steam client tracks the game by PID.
+        a.raw([
+            "--unshare-user",
+            "--unshare-ipc",
+            "--unshare-uts",
+            "--unshare-cgroup-try",
+        ]);
+    } else {
+        a.raw(["--unshare-all", "--share-net"]); // the network namespace is pasta's
+    }
+    a.raw(["--die-with-parent", "--new-session", "--clearenv"]);
     a.pair("--seccomp", SECCOMP_FD.to_string());
     for (k, v) in &f.env {
         a.raw(["--setenv"]);
@@ -52,7 +57,14 @@ pub fn args(f: &Facts) -> Vec<OsString> {
 
     // Private servers, mounted where clients look for them.
     a.bind("--ro-bind", &f.pulse_socket, &rt.join("pulse/native"));
-    a.bind("--ro-bind", &f.x_socket, Path::new("/tmp/.X11-unix/X0"));
+    // In the host's network namespace (`steam_client`) X clients reach the host's
+    // abstract X sockets first, so the private server keeps its real display number.
+    let x_target = if f.steam_client {
+        f.x_socket.as_path()
+    } else {
+        Path::new("/tmp/.X11-unix/X0")
+    };
+    a.bind("--ro-bind", &f.x_socket, x_target);
     if let Some(w) = &f.wayland_socket {
         a.same_path("--ro-bind-try", w);
     }
@@ -68,7 +80,21 @@ pub fn args(f: &Facts) -> Vec<OsString> {
         a.same("--dev-bind", "/dev/shm");
     }
 
-    // Steam: links recreated, runtime parts read-only, never the Steam client.
+    if f.steam_client {
+        // The Steam client library, its pipe and pid files, and the shared memory its
+        // IPC runs over.
+        for p in ["linux32", "linux64"] {
+            a.same_path("--ro-bind-try", &f.steam.root.join(p));
+        }
+        for p in ["steam.pipe", "steam.pid", "registry.vdf"] {
+            a.same_path("--ro-bind-try", &f.home.join(".steam").join(p));
+        }
+        if !f.vr.share_dev_shm {
+            a.same("--dev-bind", "/dev/shm");
+        }
+    }
+
+    // Steam: links recreated, runtime parts read-only, the Steam client only on request.
     for (target, link) in &f.steam_links {
         a.bind("--symlink", target, link);
     }
@@ -156,6 +182,7 @@ fn facts() -> Facts {
         shader_cache: s("/home/u/.local/share/vrcage/shadercache"),
         shares: vec![],
         env: vec![("HOME".into(), "/home/u".into())],
+        steam_client: false,
     }
 }
 
@@ -209,4 +236,26 @@ fn security_invariants() {
             .windows(2)
             .any(|w| w[0] == "--bind" && w[1].ends_with("common/VRChat"))
     );
+}
+
+#[test]
+fn steam_client_mode_shares_only_what_the_client_needs() {
+    let mut f = facts();
+    f.steam_client = true;
+    let args: Vec<String> = args(&f)
+        .iter()
+        .map(|a| a.to_string_lossy().into_owned())
+        .collect();
+    let has = |s: &str| args.iter().any(|a| a == s);
+    assert!(!has("--unshare-all") && !has("--unshare-pid"));
+    assert!(has("--unshare-user") && has("--clearenv") && has("--seccomp"));
+    assert!(has("/home/u/.local/share/Steam/linux64") && has("/home/u/.steam/steam.pipe"));
+    assert!(has("/dev/shm"));
+    // Still never the Steam client's config, login or user data.
+    for forbidden in ["config", "userdata", "steam.token"] {
+        assert!(
+            !args.iter().any(|a| a.ends_with(forbidden)),
+            "{forbidden} mounted"
+        );
+    }
 }
