@@ -20,7 +20,8 @@ pub fn run(relay: &Path, bwrap: &[String]) -> Result<()> {
 
     match std::fs::read_to_string("/proc/net/route") {
         Ok(route) => {
-            for args in net::lan_isolation(&route) {
+            let route6 = std::fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
+            for args in net::lan_isolation(&route, &route6) {
                 let ok = Command::new("ip")
                     .args(&args)
                     .status()
