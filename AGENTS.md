@@ -99,7 +99,8 @@ Native games that Steam starts without the Steam Linux Runtime are refused rathe
 Opt-in, for Steam login, achievements, overlay-free Steam API use and Steam DRM: `vrcage steam --steam-client %command%`.
 The Steam client tracks games by PID, so this mode gives up isolation:
 
-- The sandbox shares the host's PID namespace and `/proc`: the game can see your processes and, through `/proc/<pid>/root`, read files they can reach.
+- The sandbox shares the host's PID namespace and `/proc`: the game can list your processes and their command lines.
+  A Landlock domain (Landlock ABI 6, Linux 6.12 or newer) denies it everything else there (`root`, `cwd`, `environ`, `fd` links, `maps`, `mem`), signals to outside processes and abstract unix sockets outside the sandbox; without Landlock a warning says so.
 - It shares the host's `/dev/shm` and network namespace (pasta always adds a PID namespace, so it is skipped), with no local-network blackholes or OSC relay; VRChat reaches OSC apps directly.
 - The Steam client library, its pipe and pid files and `registry.vdf` are mounted read-only; Steam's config, login and user data still are not.
 - The private X server keeps its real display number, since the host's abstract X sockets are reachable.

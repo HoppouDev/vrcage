@@ -26,6 +26,7 @@ The CLI binary: starts sessions, supervises them and inspects running sandboxes.
 - Steam mode re-runs itself under Steam's launch wrapper and reaper, so the supervisor and all its children sit below the reaper.
 - The relay socket file is never mounted into the sandbox and is removed as soon as the inner half connects.
 - Every child is killed when the supervisor stops; nothing may outlive it.
+- `--steam-client` puts bwrap in a Landlock domain scoping signals and abstract unix sockets, which also denies ptrace access (and the `/proc` reads it guards) to host processes.
 
 ## Testing
 

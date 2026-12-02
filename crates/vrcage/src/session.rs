@@ -110,7 +110,7 @@ async fn supervise(
 
     if spec.opts.steam_client {
         warn!(
-            "--steam-client: the game can see your processes and read files through them (/proc), and shares /dev/shm"
+            "--steam-client: the game can list your processes and their command lines (/proc), and shares /dev/shm"
         );
     }
     // VR runtimes only for VR sessions: mounted into a non-VR game they can break its
@@ -246,6 +246,8 @@ fn spawn_bwrap(facts: &Facts, inner: &[String]) -> Result<Child> {
     std::io::Write::write_all(&mut writer, &seccomp::bpf_bytes())?;
     drop(writer);
     let fd = reader.as_raw_fd();
+    let ruleset = landlock_ruleset();
+    let ruleset_fd = ruleset.as_ref().map(|r| r.as_raw_fd());
     let mut cmd = Command::new("bwrap");
     cmd.args(bwrap::args(facts))
         .arg("--")
@@ -254,6 +256,14 @@ fn spawn_bwrap(facts: &Facts, inner: &[String]) -> Result<Child> {
     // SAFETY: only async-signal-safe calls between fork and exec.
     unsafe {
         cmd.pre_exec(move || {
+            if let Some(rfd) = ruleset_fd {
+                use nix::libc::{PR_SET_NO_NEW_PRIVS, SYS_landlock_restrict_self, prctl, syscall};
+                if prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0
+                    || syscall(SYS_landlock_restrict_self, rfd, 0) < 0
+                {
+                    return Err(std::io::Error::last_os_error());
+                }
+            }
             // dup2 clears close-on-exec on the target; a no-op if already in place.
             if fd != SECCOMP_FD && nix::libc::dup2(fd, SECCOMP_FD) < 0 {
                 return Err(std::io::Error::last_os_error());
@@ -267,6 +277,53 @@ fn spawn_bwrap(facts: &Facts, inner: &[String]) -> Result<Child> {
     let child = cmd.spawn().context("starting bwrap")?;
     drop(reader);
     Ok(child)
+}
+
+/// A Landlock ruleset that only scopes signals and abstract unix sockets. Being in any
+/// Landlock domain already denies ptrace access, including the reads behind
+/// `/proc/<pid>/{root,cwd,environ,fd,maps,mem}`, to every process outside it.
+fn landlock_ruleset() -> Option<std::os::fd::OwnedFd> {
+    use nix::libc::{SYS_landlock_create_ruleset, syscall};
+    use std::os::fd::FromRawFd;
+    #[repr(C)]
+    struct Attr {
+        handled_access_fs: u64,
+        handled_access_net: u64,
+        scoped: u64,
+    }
+    const VERSION: u32 = 1;
+    const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1;
+    const SCOPE_SIGNAL: u64 = 2;
+    // SAFETY: the version query takes no attribute; the ruleset call reads `attr` only.
+    let abi = unsafe { syscall(SYS_landlock_create_ruleset, 0usize, 0usize, VERSION) };
+    if abi < 6 {
+        warn!(
+            "Landlock ABI 6 or newer is unavailable: the game can read other processes through /proc"
+        );
+        return None;
+    }
+    let attr = Attr {
+        handled_access_fs: 0,
+        handled_access_net: 0,
+        scoped: SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL,
+    };
+    let fd = unsafe {
+        syscall(
+            SYS_landlock_create_ruleset,
+            &attr as *const Attr,
+            size_of::<Attr>(),
+            0u32,
+        )
+    };
+    if fd < 0 {
+        warn!(
+            "creating the Landlock ruleset failed ({}): the game can read other processes through /proc",
+            std::io::Error::last_os_error()
+        );
+        return None;
+    }
+    // SAFETY: a fresh fd the kernel just returned.
+    Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) })
 }
 
 /// Ending pasta (or bwrap itself) ends bwrap's sandbox (`--die-with-parent`).
