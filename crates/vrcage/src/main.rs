@@ -34,7 +34,7 @@ async fn main() -> Result<()> {
             probe,
             relay_config,
             command,
-        } => session::inner::run(probe, &relay_config, &command).await,
+        } => session::inner::run(probe, relay_config, &command).await,
         Cmd::NetnsSetup {
             relay,
             network_config,

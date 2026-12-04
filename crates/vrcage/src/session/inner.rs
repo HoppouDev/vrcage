@@ -10,8 +10,7 @@ use tracing::warn;
 use vrcage_relay::Side;
 use vrcage_sandbox::RELAY_FD;
 
-pub async fn run(probe: bool, relay: &str, command: &[String]) -> Result<i32> {
-    let relay: vrcage_relay::Config = serde_json::from_str(relay)?;
+pub async fn run(probe: bool, relay: vrcage_relay::Config, command: &[String]) -> Result<i32> {
     // netns-setup placed the relay connection on RELAY_FD before bwrap started.
     let std = unsafe { std::os::unix::net::UnixStream::from_raw_fd(RELAY_FD) };
     std.set_nonblocking(true)?;

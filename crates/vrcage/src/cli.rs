@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};
+use serde::de::DeserializeOwned;
+use vrcage_sandbox::net;
 
 /// Run VRChat in a sandbox with minimum exposure to your system.
 #[derive(Parser)]
@@ -53,8 +55,8 @@ pub enum Cmd {
         #[arg(long)]
         probe: bool,
         /// The `relay` config section as JSON.
-        #[arg(long)]
-        relay_config: String,
+        #[arg(long, value_parser = json::<vrcage_relay::Config>)]
+        relay_config: vrcage_relay::Config,
         #[arg(last = true)]
         command: Vec<String>,
     },
@@ -64,9 +66,13 @@ pub enum Cmd {
         #[arg(long)]
         relay: PathBuf,
         /// The `network` config section as JSON.
-        #[arg(long)]
-        network_config: String,
+        #[arg(long, value_parser = json::<net::Network>)]
+        network_config: net::Network,
         #[arg(last = true)]
         bwrap: Vec<String>,
     },
+}
+
+fn json<T: DeserializeOwned>(s: &str) -> serde_json::Result<T> {
+    serde_json::from_str(s)
 }
