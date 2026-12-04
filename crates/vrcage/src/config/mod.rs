@@ -98,20 +98,3 @@ impl Config {
         Ok(())
     }
 }
-
-/// `vrcage config`: the merged configuration, or one game's profile, as HCL.
-pub fn show(app_id: Option<&str>) -> Result<()> {
-    let cfg = load()?;
-    let files: String = cfg
-        .files
-        .iter()
-        .map(|f| format!(", {}", f.display()))
-        .collect();
-    println!("# built-in{files}");
-    let out = match app_id {
-        Some(id) => hcl::to_string(&cfg.profile(id)?)?,
-        None => hcl::to_string(&cfg)?,
-    };
-    print!("{out}");
-    Ok(())
-}

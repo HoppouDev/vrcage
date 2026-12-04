@@ -17,7 +17,7 @@ pub async fn run(probe: bool, relay: &str, command: &[String]) -> Result<i32> {
     std.set_nonblocking(true)?;
     let stream = UnixStream::from_std(std)?;
     if probe {
-        return crate::probe::inside(stream, command).await;
+        return crate::cmd::probe::inside(stream, command).await;
     }
     tokio::spawn(async move {
         if let Err(e) = vrcage_relay::run(Side::Inner, stream, relay).await {

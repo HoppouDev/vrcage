@@ -1,4 +1,5 @@
-//! The game command: Steam's `%command%` or one assembled for standalone launches.
+//! The game command: Steam's `%command%`, the one standalone launches assemble, and the
+//! last Steam launch they reuse.
 
 use std::path::{Path, PathBuf};
 
@@ -33,9 +34,9 @@ pub fn skip_eac(inner: &mut [String]) {
     }
 }
 
-/// The game part of the sandboxed command: what follows the runtime's `--` and, for
-/// Proton games, Proton and its verb.
-pub fn game_part(inner: &[String]) -> &[String] {
+/// The game program and its arguments: what follows the runtime's `--` and, for Proton
+/// games, Proton and its verb.
+pub fn program(inner: &[String]) -> &[String] {
     let Some(sep) = inner.iter().position(|a| a == "--") else {
         return &[];
     };
@@ -163,7 +164,7 @@ fn splits_steam_command_and_skips_eac() {
         Path::new("/usr/share/steam/compatibilitytools.d/proton-x/proton")
     );
     assert_eq!(
-        game_part(&s.inner)[0],
+        program(&s.inner)[0],
         "/s/steamapps/common/VRChat/launch.exe"
     );
     skip_eac(&mut s.inner);

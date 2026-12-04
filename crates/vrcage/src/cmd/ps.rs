@@ -2,12 +2,12 @@
 
 use anyhow::Result;
 
-use crate::sessions;
+use super::running;
 
 pub fn run(pid: Option<i32>) -> Result<()> {
-    let inner = sessions::find(pid)?;
+    let inner = running::find(pid)?;
     println!("{:>8}  {:<14}  COMMAND", "HOST PID", "SANDBOX PIDS");
-    for p in sessions::members(inner)? {
+    for p in running::members(inner)? {
         let nspid = p
             .status()
             .ok()

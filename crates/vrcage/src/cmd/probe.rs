@@ -24,7 +24,7 @@ pub async fn run() -> Result<i32> {
         profile.steam_client = false;
     }
     let steam = crate::dirs::steam_root(&cfg.steam).canonicalize()?;
-    let entry = crate::command::entry_point(&steam);
+    let entry = crate::game::entry_point(&steam);
     let game = steam.join("steamapps/common/VRChat");
     let runtime_dir = crate::dirs::runtime_dir()?;
 

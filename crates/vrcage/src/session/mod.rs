@@ -94,7 +94,7 @@ impl Locations {
     fn discover(spec: &Spec, cfg: &Config) -> Result<Self> {
         let game = std::env::var_os("STEAM_COMPAT_INSTALL_PATH")
             .map(PathBuf::from)
-            .or_else(|| paths::game_dir_of(crate::command::game_part(&spec.inner)));
+            .or_else(|| paths::game_dir_of(crate::game::program(&spec.inner)));
         let steam = paths::SteamPaths::discover(
             &crate::dirs::steam_root(&cfg.steam),
             &cfg.steam.runtime_parts,
@@ -111,7 +111,7 @@ impl Locations {
                 .parent()
                 .context("entry point has no directory")?
                 .to_owned(),
-            proton: crate::command::proton_of(&spec.inner)
+            proton: crate::game::proton_of(&spec.inner)
                 .and_then(|p| p.parent().map(Path::to_owned)),
         })
     }

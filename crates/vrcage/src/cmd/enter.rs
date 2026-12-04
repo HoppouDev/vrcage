@@ -8,16 +8,16 @@ use std::process::Command;
 
 use anyhow::{Context, Result};
 
-use crate::sessions;
+use super::running;
 
 pub fn run(game: bool, pid: Option<i32>) -> Result<()> {
-    let inner = sessions::find(pid)?;
+    let inner = running::find(pid)?;
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/sh".into());
     let mut cmd = Command::new("nsenter");
     if game {
         // The game runs one level deeper, in the Steam Linux Runtime's container, which
         // adds only a user and a mount namespace.
-        let vrchat = sessions::members(inner)?
+        let vrchat = running::members(inner)?
             .into_iter()
             .find(|p| {
                 p.cmdline()
