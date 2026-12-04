@@ -6,11 +6,24 @@ use std::process::Stdio;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tracing::{debug, info};
 use wayland_client::protocol::{wl_output, wl_registry};
 use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
+
+/// A game's `gamescope` settings; unset ones follow the monitor and the desktop mode.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Gamescope {
+    pub width: Option<u32>,
+    pub height: Option<u32>,
+    pub refresh: Option<u32>,
+    pub fullscreen: Option<bool>,
+    /// Extra gamescope arguments.
+    pub args: Vec<String>,
+}
 
 /// A pulse server on PipeWire with only the modules a client needs and module loading
 /// disabled: the session's pulse server would let the sandbox load modules into a host

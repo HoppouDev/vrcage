@@ -1,5 +1,6 @@
 mod cli;
 mod command;
+mod config;
 mod enter;
 mod inner;
 mod netns;
@@ -86,6 +87,10 @@ async fn main() -> Result<()> {
         }
         Cmd::Ps { pid } => {
             ps::run(pid)?;
+            0
+        }
+        Cmd::Config { app_id } => {
+            config::show(app_id.as_deref())?;
             0
         }
         Cmd::Probe { opts } => probe::run(opts).await?,

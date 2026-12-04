@@ -1,6 +1,35 @@
 //! The sandbox network: pasta arguments, default-route interfaces and LAN isolation.
 
-use std::net::{Ipv4Addr, Ipv6Addr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+/// The `network` config section.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Network {
+    /// Ranges unreachable from the sandbox, besides the host's on-link routes.
+    pub blackhole: Vec<String>,
+}
+
+impl Network {
+    pub fn validate(&self) -> Result<()> {
+        for range in &self.blackhole {
+            let valid = range.split_once('/').is_some_and(|(ip, len)| {
+                match (ip.parse::<IpAddr>(), len.parse::<u8>()) {
+                    (Ok(IpAddr::V4(_)), Ok(len)) => len <= 32,
+                    (Ok(IpAddr::V6(_)), Ok(len)) => len <= 128,
+                    _ => false,
+                }
+            });
+            if !valid {
+                bail!("network.blackhole: `{range}` is not an address range");
+            }
+        }
+        Ok(())
+    }
+}
 
 /// pasta in front of `cmd`: its own network namespace with NAT to the internet and
 /// nothing else. No port forwards (OSC goes through the relay), no gateway mapping

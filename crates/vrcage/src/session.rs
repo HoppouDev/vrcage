@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use nix::fcntl::{Flock, FlockArg};
+use serde::{Deserialize, Serialize};
 use tokio::net::UnixListener;
 use tokio::process::{Child, Command};
 use tokio::signal::unix::{SignalKind, signal};
@@ -16,6 +17,27 @@ use vrcage_sandbox::{Facts, SECCOMP_FD, bwrap, env, gpu, net, paths, seccomp, vr
 
 use crate::cli::SandboxOpts;
 use crate::services;
+
+/// The `timeouts` config section, in seconds.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Timeouts {
+    /// For the sandbox to connect to the relay.
+    pub relay_connect: u64,
+    /// For the sandbox to exit after SIGTERM.
+    pub stop: u64,
+    /// For the audio and X servers to come up.
+    pub service_start: u64,
+}
+
+impl Timeouts {
+    pub fn validate(&self) -> Result<()> {
+        if [self.relay_connect, self.stop, self.service_start].contains(&0) {
+            bail!("timeouts: must be nonzero");
+        }
+        Ok(())
+    }
+}
 
 /// What to run in the sandbox.
 pub struct Spec {

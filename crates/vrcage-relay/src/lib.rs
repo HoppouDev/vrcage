@@ -17,7 +17,8 @@ mod state;
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
 use tokio::net::{UdpSocket, UnixStream};
 use tokio::sync::mpsc;
 use tracing::{debug, info, warn};
@@ -34,6 +35,27 @@ pub const PROXY_SUFFIX: &str = "-vrcage";
 pub const OSC_IN: u16 = 9000;
 /// VRChat's standard plain OSC output port.
 pub const OSC_OUT: u16 = 9001;
+
+/// The `relay` config section.
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// VRChat's plain OSC input port.
+    pub osc_in: u16,
+    /// VRChat's plain OSC output port.
+    pub osc_out: u16,
+    /// Most proxies the inner half may make the host announce.
+    pub max_proxies: usize,
+}
+
+impl Config {
+    pub fn validate(&self) -> Result<()> {
+        if self.osc_in == 0 || self.osc_out == 0 || self.osc_in == self.osc_out {
+            bail!("relay: osc_in and osc_out must be different nonzero ports");
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Side {

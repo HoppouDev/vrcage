@@ -1,8 +1,52 @@
 //! Steam, prefix and game locations.
 
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use serde::{Deserialize, Serialize};
+
+/// The `steam` config section.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Steam {
+    /// Install root when Steam's environment names none.
+    pub root: PathBuf,
+    /// Directories in the root that Proton and pressure-vessel load, read-only.
+    pub runtime_parts: Vec<String>,
+}
+
+/// The Steam client and user data: never a runtime part.
+const STEAM_PRIVATE: &[&str] = &[
+    "config",
+    "userdata",
+    "linux32",
+    "linux64",
+    "steamapps",
+    "appcache",
+    "depotcache",
+    "logs",
+    "package",
+    "steamui",
+    "clientui",
+];
+
+impl Steam {
+    pub fn validate(&self) -> Result<()> {
+        if !self.root.is_absolute() {
+            bail!("steam.root: `{}` is not absolute", self.root.display());
+        }
+        for part in &self.runtime_parts {
+            let plain = matches!(
+                Path::new(part).components().collect::<Vec<_>>()[..],
+                [Component::Normal(_)]
+            );
+            if !plain || STEAM_PRIVATE.contains(&part.as_str()) {
+                bail!("steam.runtime_parts: `{part}` is not allowed");
+            }
+        }
+        Ok(())
+    }
+}
 
 #[derive(Debug, Clone)]
 pub struct SteamPaths {

@@ -74,6 +74,11 @@ pub enum Cmd {
         #[arg(long)]
         pid: Option<i32>,
     },
+    /// Print the merged configuration, or one game's profile.
+    Config {
+        /// Steam app id of the game.
+        app_id: Option<String>,
+    },
     /// Check that nothing escapes the sandbox.
     Probe {
         #[command(flatten)]

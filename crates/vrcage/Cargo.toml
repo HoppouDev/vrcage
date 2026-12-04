@@ -8,6 +8,7 @@ license-file.workspace = true
 [dependencies]
 anyhow.workspace = true
 clap.workspace = true
+hcl-rs.workspace = true
 nix.workspace = true
 procfs.workspace = true
 serde.workspace = true

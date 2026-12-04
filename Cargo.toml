@@ -12,6 +12,7 @@ license-file = "LICENSE.md"
 [workspace.dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["color", "derive"] }
+hcl-rs = "0.19.9"
 nix = { version = "0.32.0", features = ["fs", "net", "process", "sched", "signal", "socket", "uio", "user"] }
 procfs = { version = "0.18.0", default-features = false }
 serde = { version = "1", features = ["derive"] }

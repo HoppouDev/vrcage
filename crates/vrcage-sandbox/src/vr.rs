@@ -2,7 +2,34 @@
 
 use std::path::{Path, PathBuf};
 
-use serde::Deserialize;
+use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
+
+/// The `vr` config section: where WiVRn and Monado put their IPC socket.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sockets {
+    pub wivrn: PathBuf,
+    pub monado: PathBuf,
+}
+
+impl Sockets {
+    /// Only Monado-style IPC sockets, so no other session socket can be named here.
+    pub fn validate(&self) -> Result<()> {
+        for (key, p) in [("wivrn", &self.wivrn), ("monado", &self.monado)] {
+            let ipc = p
+                .file_name()
+                .is_some_and(|n| n.to_string_lossy().ends_with("comp_ipc"));
+            if !p.is_absolute() || !ipc {
+                bail!(
+                    "vr.{key}: `{}` is not an absolute `*comp_ipc` path",
+                    p.display()
+                );
+            }
+        }
+        Ok(())
+    }
+}
 
 /// Read-only paths, runtime sockets and warnings for the configured VR runtimes.
 #[derive(Debug, Clone, Default)]
