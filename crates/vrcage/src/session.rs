@@ -128,6 +128,16 @@ async fn supervise(
     let exe = std::env::current_exe()?;
 
     let p = &spec.profile;
+    let shares = p
+        .share
+        .iter()
+        .map(|s| {
+            Ok((
+                paths::check_share(s, &home, &runtime_dir, &steam.root)?,
+                s.clone(),
+            ))
+        })
+        .collect::<Result<_>>()?;
     let start = Duration::from_secs(cfg.timeouts.service_start);
     let (pulse, gamescope) = tokio::join!(
         services::pulse(dir, start),
@@ -151,16 +161,6 @@ async fn supervise(
     for w in &vr.warnings {
         warn!("{w}");
     }
-    let shares = p
-        .share
-        .iter()
-        .map(|s| {
-            Ok((
-                paths::check_share(s, &home, &runtime_dir, &steam.root)?,
-                s.clone(),
-            ))
-        })
-        .collect::<Result<_>>()?;
     let shader_cache = home
         .join(".local/share/vrcage/shadercache")
         .join(&spec.app_id);
