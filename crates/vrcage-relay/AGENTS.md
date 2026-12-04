@@ -4,13 +4,13 @@ The OSCQuery and OSC bridge between the sandbox and the host, on `vrchat_osc`.
 
 Each half runs `VRChatOsc` in its own network namespace and mirrors the other side's services as local proxies, named with the `-vrcage` suffix so a proxy never collides with what it mirrors.
 The inner half announces VRChat on the host; the host half announces host OSCQuery apps inside the sandbox.
-Apps without OSCQuery use VRChat's standard plain OSC ports (`OSC_IN`, `OSC_OUT`), carried over the same connection.
+Apps without OSCQuery use VRChat's plain OSC ports (`relay.osc_in`, `relay.osc_out`), carried over the same connection.
 
 `vrchat_osc` is vendored at `vendor/vrchat_osc` (pinned with `[patch.crates-io]`) so registered service names keep their case (upstream lowercases them, and apps match the `VRChat-Client-` prefix case-sensitively), and so `update_parameters` can replace a proxy's tree without moving it to new ports.
 
 ## Modules
 
-- `lib.rs`: `run(Side, UnixStream)`, discovery, proxies, plain OSC and the avatar-change refresh of VRChat's tree.
+- `lib.rs`: the `relay` config section, `run(Side, UnixStream, Config)`, discovery, proxies, plain OSC and the avatar-change refresh of VRChat's tree.
 - `proto.rs`: `ServiceUp`, `Osc` and `PlainOsc` messages, length-prefixed JSON.
 - `state.rs`: discovery and trust bookkeeping without I/O.
 
