@@ -11,7 +11,7 @@ use vrcage_sandbox::{net, paths, vr};
 
 pub use load::load;
 
-use crate::services::Gamescope;
+use crate::session::Gamescope;
 use crate::session::Timeouts;
 
 #[derive(Debug, Serialize, Deserialize)]

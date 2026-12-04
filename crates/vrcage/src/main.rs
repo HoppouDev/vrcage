@@ -3,11 +3,8 @@ mod command;
 mod config;
 mod dirs;
 mod enter;
-mod inner;
-mod netns;
 mod probe;
 mod ps;
-mod services;
 mod session;
 mod sessions;
 
@@ -39,13 +36,13 @@ async fn main() -> Result<()> {
             probe,
             relay_config,
             command,
-        } => inner::run(probe, &relay_config, &command).await?,
+        } => session::inner::run(probe, &relay_config, &command).await?,
         Cmd::NetnsSetup {
             relay,
             network_config,
             bwrap,
         } => {
-            netns::run(&relay, &network_config, &bwrap)?;
+            session::netns::run(&relay, &network_config, &bwrap)?;
             0
         }
         Cmd::Enter { game, pid } => {

@@ -1,22 +1,26 @@
 //! The supervisor: owns every process of a session and tears all of it down together.
 
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use nix::fcntl::{Flock, FlockArg};
 use serde::{Deserialize, Serialize};
-use tokio::net::UnixListener;
-use tokio::process::{Child, Command};
 use tokio::signal::unix::{SignalKind, signal};
 use tracing::{info, warn};
-use vrcage_relay::Side;
-use vrcage_sandbox::{Facts, SECCOMP_FD, bwrap, env, gpu, net, paths, seccomp, vr};
+use vrcage_sandbox::{Facts, env, gpu, paths, vr};
 
 use crate::config::{Config, Profile};
-use crate::services;
+
+pub mod inner;
+mod landlock;
+mod monitor;
+pub mod netns;
+mod sandbox;
+mod services;
+
+pub use services::Gamescope;
 
 /// The `timeouts` config section, in seconds.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
@@ -201,9 +205,10 @@ async fn supervise(
     let (mut sandbox, relay) = if spec.profile.steam_client {
         // No pasta (it always adds a PID namespace) and no relay: the game shares the
         // host's network and reaches OSC apps directly.
-        (spawn_bwrap(&facts, &spec.inner)?, None)
+        (sandbox::spawn_bwrap(&facts, &spec.inner)?, None)
     } else {
-        let (pasta, relay) = spawn_pasta(&facts, &spec.inner, spec.probe, &exe, dir, cfg).await?;
+        let (pasta, relay) =
+            sandbox::spawn_pasta(&facts, &spec.inner, spec.probe, &exe, dir, cfg).await?;
         (pasta, Some(relay))
     };
 
@@ -212,10 +217,10 @@ async fn supervise(
         status = sandbox.wait() => status?.code().unwrap_or(1),
         _ = gamescope.wait() => {
             info!("window closed, stopping the sandbox");
-            stop(&mut sandbox, grace).await
+            sandbox::stop(&mut sandbox, grace).await
         }
-        _ = term.recv() => stop(&mut sandbox, grace).await,
-        _ = int.recv() => stop(&mut sandbox, grace).await,
+        _ = term.recv() => sandbox::stop(&mut sandbox, grace).await,
+        _ = int.recv() => sandbox::stop(&mut sandbox, grace).await,
     };
     if let Some(relay) = relay {
         relay.abort();
@@ -224,170 +229,6 @@ async fn supervise(
     let _ = pulse.start_kill();
     let _ = tokio::join!(gamescope.wait(), pulse.wait());
     Ok(code)
-}
-
-/// The normal sandbox: pasta in front (own network namespace), `netns-setup`, bwrap,
-/// then `vrcage inner`. Returns pasta and the host relay once the inner half connected.
-async fn spawn_pasta(
-    facts: &Facts,
-    inner: &[String],
-    probe: bool,
-    exe: &Path,
-    dir: &Path,
-    cfg: &Config,
-) -> Result<(Child, tokio::task::JoinHandle<()>)> {
-    let relay_path = dir.join("relay.sock");
-    let listener = UnixListener::bind(&relay_path)?;
-    std::fs::set_permissions(&relay_path, std::fs::Permissions::from_mode(0o600))?;
-    let route4 = std::fs::read_to_string("/proc/net/route").unwrap_or_default();
-    let route6 = std::fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
-    let mut pasta = Command::new("pasta");
-    pasta
-        .args(net::pasta_args(
-            net::default_if4(&route4).as_deref(),
-            net::default_if6(&route6).as_deref(),
-        ))
-        .arg("--")
-        .arg(exe)
-        .arg("netns-setup")
-        .arg("--relay")
-        .arg(&relay_path)
-        .arg("--network-config")
-        .arg(serde_json::to_string(&cfg.network)?)
-        .arg("--")
-        .args(bwrap::args(facts))
-        .arg("--")
-        .arg(exe)
-        .arg("inner")
-        .arg("--relay-config")
-        .arg(serde_json::to_string(&cfg.relay)?);
-    if probe {
-        pasta.arg("--probe");
-    }
-    pasta.arg("--").args(inner).kill_on_drop(true);
-    let mut pasta = pasta.spawn().context("starting pasta")?;
-
-    // Exactly one connection: the inner half. The socket file goes away right after.
-    let (stream, _) = tokio::select! {
-        accepted = tokio::time::timeout(Duration::from_secs(cfg.timeouts.relay_connect), listener.accept()) => {
-            accepted.context("the sandbox never connected to the relay")??
-        }
-        status = pasta.wait() => bail!("the sandbox exited during startup ({})", status?),
-    };
-    drop(listener);
-    let _ = std::fs::remove_file(&relay_path);
-    let relay = cfg.relay;
-    let relay = tokio::spawn(async move {
-        if let Err(e) = vrcage_relay::run(Side::Host, stream, relay).await {
-            warn!("relay: {e:#}");
-        }
-    });
-
-    Ok((pasta, relay))
-}
-
-/// `steam_client`: bwrap straight from the supervisor, in the host's network and PID
-/// namespaces, with the seccomp program on its fd.
-fn spawn_bwrap(facts: &Facts, inner: &[String]) -> Result<Child> {
-    let (reader, mut writer) = std::io::pipe()?;
-    std::io::Write::write_all(&mut writer, &seccomp::bpf_bytes())?;
-    drop(writer);
-    let fd = reader.as_raw_fd();
-    let ruleset = landlock_ruleset();
-    let ruleset_fd = ruleset.as_ref().map(|r| r.as_raw_fd());
-    let mut cmd = Command::new("bwrap");
-    cmd.args(bwrap::args(facts))
-        .arg("--")
-        .args(inner)
-        .kill_on_drop(true);
-    // SAFETY: only async-signal-safe calls between fork and exec.
-    unsafe {
-        cmd.pre_exec(move || {
-            if let Some(rfd) = ruleset_fd {
-                use nix::libc::{PR_SET_NO_NEW_PRIVS, SYS_landlock_restrict_self, prctl, syscall};
-                if prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) < 0
-                    || syscall(SYS_landlock_restrict_self, rfd, 0) < 0
-                {
-                    return Err(std::io::Error::last_os_error());
-                }
-            }
-            // dup2 clears close-on-exec on the target; a no-op if already in place.
-            if fd != SECCOMP_FD && nix::libc::dup2(fd, SECCOMP_FD) < 0 {
-                return Err(std::io::Error::last_os_error());
-            }
-            if fd == SECCOMP_FD {
-                nix::libc::fcntl(fd, nix::libc::F_SETFD, 0);
-            }
-            Ok(())
-        });
-    }
-    let child = cmd.spawn().context("starting bwrap")?;
-    drop(reader);
-    Ok(child)
-}
-
-/// A Landlock ruleset that only scopes signals and abstract unix sockets. Being in any
-/// Landlock domain already denies ptrace access, including the reads behind
-/// `/proc/<pid>/{root,cwd,environ,fd,maps,mem}`, to every process outside it.
-fn landlock_ruleset() -> Option<std::os::fd::OwnedFd> {
-    use nix::libc::{SYS_landlock_create_ruleset, syscall};
-    use std::os::fd::FromRawFd;
-    #[repr(C)]
-    struct Attr {
-        handled_access_fs: u64,
-        handled_access_net: u64,
-        scoped: u64,
-    }
-    const VERSION: u32 = 1;
-    const SCOPE_ABSTRACT_UNIX_SOCKET: u64 = 1;
-    const SCOPE_SIGNAL: u64 = 2;
-    // SAFETY: the version query takes no attribute; the ruleset call reads `attr` only.
-    let abi = unsafe { syscall(SYS_landlock_create_ruleset, 0usize, 0usize, VERSION) };
-    if abi < 6 {
-        warn!(
-            "Landlock ABI 6 or newer is unavailable: the game can read other processes through /proc"
-        );
-        return None;
-    }
-    let attr = Attr {
-        handled_access_fs: 0,
-        handled_access_net: 0,
-        scoped: SCOPE_ABSTRACT_UNIX_SOCKET | SCOPE_SIGNAL,
-    };
-    let fd = unsafe {
-        syscall(
-            SYS_landlock_create_ruleset,
-            &attr as *const Attr,
-            size_of::<Attr>(),
-            0u32,
-        )
-    };
-    if fd < 0 {
-        warn!(
-            "creating the Landlock ruleset failed ({}): the game can read other processes through /proc",
-            std::io::Error::last_os_error()
-        );
-        return None;
-    }
-    // SAFETY: a fresh fd the kernel just returned.
-    Some(unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) })
-}
-
-/// Ending pasta (or bwrap itself) ends bwrap's sandbox (`--die-with-parent`).
-async fn stop(pasta: &mut Child, grace: Duration) -> i32 {
-    if let Some(pid) = pasta.id() {
-        let _ = nix::sys::signal::kill(
-            nix::unistd::Pid::from_raw(pid as i32),
-            nix::sys::signal::Signal::SIGTERM,
-        );
-    }
-    match tokio::time::timeout(grace, pasta.wait()).await {
-        Ok(Ok(s)) => s.code().unwrap_or(1),
-        _ => {
-            let _ = pasta.kill().await;
-            1
-        }
-    }
 }
 
 pub fn ensure_tools() -> Result<()> {

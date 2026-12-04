@@ -1,5 +1,4 @@
-//! Host services the sandbox gets instead of the session's: an audio server, an X
-//! server, and the monitor mode the X server should run at.
+//! The private audio and X servers the sandbox gets instead of the session's.
 
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
@@ -10,8 +9,6 @@ use serde::{Deserialize, Serialize};
 use tokio::io::{AsyncBufReadExt, AsyncRead, BufReader};
 use tokio::process::{Child, Command};
 use tracing::{debug, info};
-use wayland_client::protocol::{wl_output, wl_registry};
-use wayland_client::{Connection, Dispatch, QueueHandle, WEnum};
 
 /// A game's `gamescope` settings; unset ones follow the monitor and the desktop mode.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -75,7 +72,7 @@ pub async fn gamescope(
     desktop: bool,
     timeout: Duration,
 ) -> Result<(Child, PathBuf)> {
-    let (w, h, hz) = monitor_mode();
+    let (w, h, hz) = super::monitor::mode();
     let (w, h, hz) = (
         cfg.width.unwrap_or(w),
         cfg.height.unwrap_or(h),
@@ -152,69 +149,4 @@ async fn wait_for(path: &Path, what: &str, timeout: Duration) -> Result<()> {
         tokio::time::sleep(step).await;
     }
     bail!("{what} did not start")
-}
-
-#[derive(Default)]
-struct Outputs {
-    /// Current modes: (width, height, refresh in mHz).
-    modes: Vec<(i32, i32, i32)>,
-}
-
-impl Dispatch<wl_registry::WlRegistry, ()> for Outputs {
-    fn event(
-        _: &mut Self,
-        registry: &wl_registry::WlRegistry,
-        event: wl_registry::Event,
-        _: &(),
-        _: &Connection,
-        qh: &QueueHandle<Self>,
-    ) {
-        if let wl_registry::Event::Global {
-            name,
-            interface,
-            version,
-        } = event
-            && interface == "wl_output"
-        {
-            registry.bind::<wl_output::WlOutput, _, _>(name, version.min(2), qh, ());
-        }
-    }
-}
-
-impl Dispatch<wl_output::WlOutput, ()> for Outputs {
-    fn event(
-        state: &mut Self,
-        _: &wl_output::WlOutput,
-        event: wl_output::Event,
-        _: &(),
-        _: &Connection,
-        _: &QueueHandle<Self>,
-    ) {
-        if let wl_output::Event::Mode {
-            flags: WEnum::Value(flags),
-            width,
-            height,
-            refresh,
-        } = event
-            && flags.contains(wl_output::Mode::Current)
-        {
-            state.modes.push((width, height, refresh));
-        }
-    }
-}
-
-/// The highest-refresh current mode of any output, from the compositor itself, so it
-/// works on every Wayland desktop. Falls back to 1920x1080 at 60 Hz.
-pub fn monitor_mode() -> (u32, u32, u32) {
-    let read = || -> Option<(u32, u32, u32)> {
-        let conn = Connection::connect_to_env().ok()?;
-        let mut queue = conn.new_event_queue();
-        conn.display().get_registry(&queue.handle(), ());
-        let mut outputs = Outputs::default();
-        queue.roundtrip(&mut outputs).ok()?;
-        queue.roundtrip(&mut outputs).ok()?;
-        let (w, h, mhz) = outputs.modes.into_iter().max_by_key(|m| m.2)?;
-        Some((w as u32, h as u32, ((mhz + 500) / 1000) as u32))
-    };
-    read().unwrap_or((1920, 1080, 60))
 }
