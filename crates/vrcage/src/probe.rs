@@ -19,6 +19,7 @@ const MARKER: &str = ".vrcage-probe";
 /// Host side.
 pub async fn run(opts: SandboxOpts) -> Result<i32> {
     session::ensure_tools()?;
+    let cfg = crate::config::load()?;
     let steam = crate::command::steam_root()?.canonicalize()?;
     let entry = crate::command::entry_point(&steam);
     let game = steam.join("steamapps/common/VRChat");
@@ -27,14 +28,17 @@ pub async fn run(opts: SandboxOpts) -> Result<i32> {
     // The inner side receives the paths to write to and the host addresses to try.
     let mut inner = vec![entry.display().to_string(), game.display().to_string()];
     inner.extend(other_host_addresses().iter().map(IpAddr::to_string));
-    let code = session::run(Spec {
-        app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
-        inner,
-        opts,
-        extra_env: Vec::new(),
-        desktop: false,
-        probe: true,
-    })
+    let code = session::run(
+        Spec {
+            app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
+            inner,
+            opts,
+            extra_env: Vec::new(),
+            desktop: false,
+            probe: true,
+        },
+        &cfg,
+    )
     .await?;
 
     let mut failed = code != 0;

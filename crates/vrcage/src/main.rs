@@ -41,6 +41,7 @@ async fn main() -> Result<()> {
         } => {
             opts.vr = true; // always VRChat
             session::ensure_tools()?;
+            let cfg = config::load()?;
             let steam = command::steam_root()?;
             if no_vr {
                 args.insert(0, "--no-vr".into());
@@ -61,14 +62,17 @@ async fn main() -> Result<()> {
                         .to_string(),
                 ),
             ]);
-            session::run(Spec {
-                app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
-                desktop: no_vr,
-                inner,
-                opts,
-                extra_env,
-                probe: false,
-            })
+            session::run(
+                Spec {
+                    app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
+                    desktop: no_vr,
+                    inner,
+                    opts,
+                    extra_env,
+                    probe: false,
+                },
+                &cfg,
+            )
             .await?
         }
         Cmd::Steam {
@@ -76,7 +80,11 @@ async fn main() -> Result<()> {
             opts,
             command,
         } => steam(no_eac, opts, command).await?,
-        Cmd::Inner { probe, command } => inner::run(probe, &command).await?,
+        Cmd::Inner {
+            probe,
+            relay_config,
+            command,
+        } => inner::run(probe, &relay_config, &command).await?,
         Cmd::NetnsSetup { relay, bwrap } => {
             netns::run(&relay, &bwrap)?;
             0
@@ -136,6 +144,7 @@ async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<
         return Err(cmd.exec().into());
     }
     session::ensure_tools()?;
+    let cfg = config::load()?;
     let app_id = std::env::var("SteamAppId")
         .or_else(|_| std::env::var("STEAM_COMPAT_APP_ID"))
         .context("Steam didn't say which game this is (no SteamAppId)")?;
@@ -151,14 +160,17 @@ async fn steam(no_eac: bool, opts: SandboxOpts, command: Vec<String>) -> Result<
     let extra_env = if opts.vr { vr_env() } else { Vec::new() };
     // VRChat picks VR or desktop with --no-vr; other games are desktop games here.
     let desktop = !vrchat || command::desktop_mode(&split.inner);
-    session::run(Spec {
-        app_id,
-        desktop,
-        inner: split.inner,
-        opts,
-        extra_env,
-        probe: false,
-    })
+    session::run(
+        Spec {
+            app_id,
+            desktop,
+            inner: split.inner,
+            opts,
+            extra_env,
+            probe: false,
+        },
+        &cfg,
+    )
     .await
 }
 

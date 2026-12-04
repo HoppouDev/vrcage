@@ -5,11 +5,10 @@ use std::net::SocketAddr;
 
 use crate::Side;
 
-/// Most proxies the inner half may make the host announce.
-const MAX_PROXIES: usize = 32;
-
 pub struct State {
     pub side: Side,
+    /// Most proxies the inner half may make the host announce.
+    max_proxies: usize,
     /// Local services seen over mDNS: name -> (OSC address, OSCQuery address).
     seen: HashMap<String, (Option<SocketAddr>, Option<SocketAddr>)>,
     /// Address pairs already handed to a tree fetch.
@@ -21,9 +20,10 @@ pub struct State {
 }
 
 impl State {
-    pub fn new(side: Side) -> Self {
+    pub fn new(side: Side, max_proxies: usize) -> Self {
         Self {
             side,
+            max_proxies,
             seen: HashMap::new(),
             fetched: HashMap::new(),
             verified: HashMap::new(),
@@ -63,7 +63,7 @@ impl State {
         if self.proxies.contains(name) {
             return true;
         }
-        if self.side == Side::Host && self.proxies.len() >= MAX_PROXIES {
+        if self.side == Side::Host && self.proxies.len() >= self.max_proxies {
             return false;
         }
         self.proxies.insert(name.to_owned())
@@ -83,7 +83,7 @@ impl State {
 fn host_trust_rules() {
     let a: SocketAddr = "127.0.0.1:40000".parse().unwrap();
     let q: SocketAddr = "127.0.0.1:40001".parse().unwrap();
-    let mut s = State::new(Side::Host);
+    let mut s = State::new(Side::Host, 32);
     // A fetch is requested once both addresses are known, and only once.
     assert_eq!(s.discovered("App", a, false), None);
     assert_eq!(s.discovered("App", q, true), Some((a, q)));
@@ -94,7 +94,7 @@ fn host_trust_rules() {
     assert_eq!(s.target("App"), Some(a));
     assert_eq!(s.target("Ollama"), None);
     // The sandbox can't make the host announce unlimited proxies.
-    for i in 0..MAX_PROXIES {
+    for i in 0..32 {
         assert!(s.proxy_allowed(&format!("p{i}")));
     }
     assert!(!s.proxy_allowed("one-too-many"));

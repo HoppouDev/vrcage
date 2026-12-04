@@ -31,11 +31,6 @@ use state::State;
 
 /// Suffix on every proxy name, so a proxy never collides with the service it mirrors.
 pub const PROXY_SUFFIX: &str = "-vrcage";
-/// VRChat's standard plain OSC input port.
-pub const OSC_IN: u16 = 9000;
-/// VRChat's standard plain OSC output port.
-pub const OSC_OUT: u16 = 9001;
-
 /// The `relay` config section.
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -65,16 +60,16 @@ pub enum Side {
 
 impl Side {
     /// (port this half listens on for plain OSC, port it delivers plain OSC to).
-    fn plain_ports(self) -> (u16, u16) {
+    fn plain_ports(self, cfg: &Config) -> (u16, u16) {
         match self {
-            Side::Host => (OSC_IN, OSC_OUT),
-            Side::Inner => (OSC_OUT, OSC_IN),
+            Side::Host => (cfg.osc_in, cfg.osc_out),
+            Side::Inner => (cfg.osc_out, cfg.osc_in),
         }
     }
 }
 
 /// Runs one half until the other closes the connection.
-pub async fn run(side: Side, stream: UnixStream) -> Result<()> {
+pub async fn run(side: Side, stream: UnixStream, cfg: Config) -> Result<()> {
     let osc = Arc::new(VRChatOsc::new(None).await?);
     let (found_tx, mut found_rx) = mpsc::unbounded_channel();
     osc.on_connect(move |s| {
@@ -102,7 +97,7 @@ pub async fn run(side: Side, stream: UnixStream) -> Result<()> {
         }
     });
 
-    let (listen, deliver) = side.plain_ports();
+    let (listen, deliver) = side.plain_ports(&cfg);
     let plain = match UdpSocket::bind((Ipv4Addr::LOCALHOST, listen)).await {
         Ok(s) => Some(s),
         Err(e) => {
@@ -110,7 +105,7 @@ pub async fn run(side: Side, stream: UnixStream) -> Result<()> {
             None
         }
     };
-    let mut state = State::new(side);
+    let mut state = State::new(side, cfg.max_proxies);
     let mut buf = vec![0; 65536];
 
     loop {

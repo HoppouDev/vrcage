@@ -16,6 +16,7 @@ use vrcage_relay::Side;
 use vrcage_sandbox::{Facts, SECCOMP_FD, bwrap, env, gpu, net, paths, seccomp, vr};
 
 use crate::cli::SandboxOpts;
+use crate::config::Config;
 use crate::services;
 
 /// The `timeouts` config section, in seconds.
@@ -53,7 +54,7 @@ pub struct Spec {
     pub probe: bool,
 }
 
-pub async fn run(spec: Spec) -> Result<i32> {
+pub async fn run(spec: Spec, cfg: &Config) -> Result<i32> {
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let runtime_dir =
         PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
@@ -86,7 +87,7 @@ pub async fn run(spec: Spec) -> Result<i32> {
         .map_err(|_| anyhow::anyhow!("this game is already running in a sandbox"))?;
 
     let dir = session_dir(&runtime_dir)?;
-    let result = supervise(spec, home, runtime_dir, steam, runtime, proton, &dir).await;
+    let result = supervise(spec, cfg, home, runtime_dir, steam, runtime, proton, &dir).await;
     let _ = std::fs::remove_dir_all(&dir);
     result
 }
@@ -112,6 +113,7 @@ fn session_dir(runtime_dir: &Path) -> Result<PathBuf> {
 #[allow(clippy::too_many_arguments)]
 async fn supervise(
     spec: Spec,
+    cfg: &Config,
     home: PathBuf,
     runtime_dir: PathBuf,
     steam: paths::SteamPaths,
@@ -187,7 +189,8 @@ async fn supervise(
         // host's network and reaches OSC apps directly.
         (spawn_bwrap(&facts, &spec.inner)?, None)
     } else {
-        let (pasta, relay) = spawn_pasta(&facts, &spec.inner, spec.probe, &exe, dir).await?;
+        let (pasta, relay) =
+            spawn_pasta(&facts, &spec.inner, spec.probe, &exe, dir, cfg.relay).await?;
         (pasta, Some(relay))
     };
 
@@ -217,6 +220,7 @@ async fn spawn_pasta(
     probe: bool,
     exe: &Path,
     dir: &Path,
+    relay: vrcage_relay::Config,
 ) -> Result<(Child, tokio::task::JoinHandle<()>)> {
     let relay_path = dir.join("relay.sock");
     let listener = UnixListener::bind(&relay_path)?;
@@ -238,7 +242,9 @@ async fn spawn_pasta(
         .args(bwrap::args(facts))
         .arg("--")
         .arg(exe)
-        .arg("inner");
+        .arg("inner")
+        .arg("--relay-config")
+        .arg(serde_json::to_string(&relay)?);
     if probe {
         pasta.arg("--probe");
     }
@@ -255,7 +261,7 @@ async fn spawn_pasta(
     drop(listener);
     let _ = std::fs::remove_file(&relay_path);
     let relay = tokio::spawn(async move {
-        if let Err(e) = vrcage_relay::run(Side::Host, stream).await {
+        if let Err(e) = vrcage_relay::run(Side::Host, stream, relay).await {
             warn!("relay: {e:#}");
         }
     });

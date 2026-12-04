@@ -89,6 +89,9 @@ pub enum Cmd {
     Inner {
         #[arg(long)]
         probe: bool,
+        /// The `relay` config section as JSON.
+        #[arg(long)]
+        relay_config: String,
         #[arg(last = true)]
         command: Vec<String>,
     },
