@@ -11,7 +11,7 @@ use std::process::Command;
 use anyhow::{Context, Result, bail};
 use nix::libc;
 use tracing::warn;
-use vrcage_sandbox::{RELAY_FD, SECCOMP_FD, net, seccomp};
+use vrcage_sandbox::{RELAY_FD, SECCOMP_FD, net};
 
 pub fn run(relay: &Path, network: &str, bwrap: &[String]) -> Result<()> {
     let network: net::Network = serde_json::from_str(network)?;
@@ -35,9 +35,7 @@ pub fn run(relay: &Path, network: &str, bwrap: &[String]) -> Result<()> {
         Err(e) => warn!("LAN isolation skipped: {e}"),
     }
 
-    let (reader, mut writer) = std::io::pipe()?;
-    std::io::Write::write_all(&mut writer, &seccomp::bpf_bytes())?;
-    drop(writer);
+    let reader = super::sandbox::seccomp_pipe()?;
 
     // Park both fds high first, so placing one never clobbers the other.
     let relay = park(relay.into_raw_fd())?;

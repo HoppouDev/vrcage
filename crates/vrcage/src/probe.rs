@@ -17,7 +17,6 @@ const MARKER: &str = ".vrcage-probe";
 
 /// Host side.
 pub async fn run() -> Result<i32> {
-    session::ensure_tools()?;
     let cfg = crate::config::load()?;
     let mut profile = cfg.profile(vrcage_sandbox::VRCHAT_APP_ID)?;
     if profile.steam_client {

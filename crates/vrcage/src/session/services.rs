@@ -48,8 +48,47 @@ pulse.properties = {
 pulse.cmd = [ ]
 "#;
 
+/// The private audio and X servers of one session.
+pub struct Services {
+    pulse: Child,
+    gamescope: Child,
+    pub pulse_socket: PathBuf,
+    pub x_socket: PathBuf,
+}
+
+impl Services {
+    pub async fn start(
+        dir: &Path,
+        cfg: &Gamescope,
+        desktop: bool,
+        timeout: Duration,
+    ) -> Result<Self> {
+        let (pulse, gamescope) =
+            tokio::join!(pulse(dir, timeout), gamescope(dir, cfg, desktop, timeout));
+        let (pulse, pulse_socket) = pulse?;
+        let (gamescope, x_socket) = gamescope?;
+        Ok(Self {
+            pulse,
+            gamescope,
+            pulse_socket,
+            x_socket,
+        })
+    }
+
+    /// Resolves when gamescope exits: the game's window was closed.
+    pub async fn window_closed(&mut self) {
+        let _ = self.gamescope.wait().await;
+    }
+
+    pub async fn stop(mut self) {
+        let _ = self.gamescope.start_kill();
+        let _ = self.pulse.start_kill();
+        let _ = tokio::join!(self.gamescope.wait(), self.pulse.wait());
+    }
+}
+
 /// Starts the private pulse server; returns it once its socket exists.
-pub async fn pulse(dir: &Path, timeout: Duration) -> Result<(Child, PathBuf)> {
+async fn pulse(dir: &Path, timeout: Duration) -> Result<(Child, PathBuf)> {
     let socket = dir.join("pulse.sock");
     let conf = dir.join("pulse.conf");
     std::fs::write(
@@ -66,7 +105,7 @@ pub async fn pulse(dir: &Path, timeout: Duration) -> Result<(Child, PathBuf)> {
 }
 
 /// Starts gamescope as the sandbox's private X server; returns it and its X socket.
-pub async fn gamescope(
+async fn gamescope(
     dir: &Path,
     cfg: &Gamescope,
     desktop: bool,

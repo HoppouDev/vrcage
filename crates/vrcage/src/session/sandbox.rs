@@ -21,10 +21,10 @@ pub async fn spawn_pasta(
     facts: &Facts,
     inner: &[String],
     probe: bool,
-    exe: &Path,
     dir: &Path,
     cfg: &Config,
 ) -> Result<(Child, tokio::task::JoinHandle<()>)> {
+    let exe = &facts.exe;
     let relay_path = dir.join("relay.sock");
     let listener = UnixListener::bind(&relay_path)?;
     std::fs::set_permissions(&relay_path, std::fs::Permissions::from_mode(0o600))?;
@@ -78,9 +78,7 @@ pub async fn spawn_pasta(
 /// `steam_client`: bwrap straight from the supervisor, in the host's network and PID
 /// namespaces, with the seccomp program on its fd.
 pub fn spawn_bwrap(facts: &Facts, inner: &[String]) -> Result<Child> {
-    let (reader, mut writer) = std::io::pipe()?;
-    std::io::Write::write_all(&mut writer, &seccomp::bpf_bytes())?;
-    drop(writer);
+    let reader = seccomp_pipe()?;
     let fd = reader.as_raw_fd();
     let ruleset = landlock::ruleset();
     let ruleset_fd = ruleset.as_ref().map(|r| r.as_raw_fd());
@@ -125,4 +123,11 @@ pub async fn stop(pasta: &mut Child, grace: Duration) -> i32 {
             1
         }
     }
+}
+
+/// The seccomp program on a pipe, for bwrap's `--seccomp`.
+pub fn seccomp_pipe() -> std::io::Result<std::io::PipeReader> {
+    let (reader, mut writer) = std::io::pipe()?;
+    std::io::Write::write_all(&mut writer, &seccomp::bpf_bytes())?;
+    Ok(reader)
 }

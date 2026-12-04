@@ -64,13 +64,12 @@ async fn main() -> Result<()> {
 
 /// VRChat without Steam, with the command Steam would run.
 async fn launch(args: Vec<String>) -> Result<i32> {
-    session::ensure_tools()?;
     let cfg = config::load()?;
     let profile = cfg.profile(vrcage_sandbox::VRCHAT_APP_ID)?;
     let steam = dirs::steam_root(&cfg.steam);
     let inner = command::standalone(&steam, profile.proton.as_deref(), profile.eac, &args)?;
-    let mut extra_env = if profile.vr { vr_env() } else { Vec::new() };
-    extra_env.extend([
+    // What Steam would set.
+    let extra_env = vec![
         (
             "STEAM_COMPAT_CLIENT_INSTALL_PATH".into(),
             steam.display().to_string(),
@@ -83,7 +82,7 @@ async fn launch(args: Vec<String>) -> Result<i32> {
                 .display()
                 .to_string(),
         ),
-    ]);
+    ];
     session::run(
         Spec {
             app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
@@ -125,7 +124,6 @@ async fn steam(command: Vec<String>) -> Result<i32> {
         }
         return Err(cmd.exec().into());
     }
-    session::ensure_tools()?;
     let cfg = config::load()?;
     let app_id = std::env::var("SteamAppId")
         .or_else(|_| std::env::var("STEAM_COMPAT_APP_ID"))
@@ -138,7 +136,6 @@ async fn steam(command: Vec<String>) -> Result<i32> {
     if vrchat {
         command::remember(&split.inner)?;
     }
-    let extra_env = if profile.vr { vr_env() } else { Vec::new() };
     // VRChat picks VR or desktop with --no-vr; other games are desktop games here.
     let desktop = !vrchat || command::desktop_mode(&split.inner);
     session::run(
@@ -147,20 +144,10 @@ async fn steam(command: Vec<String>) -> Result<i32> {
             desktop,
             inner: split.inner,
             profile,
-            extra_env,
+            extra_env: Vec::new(),
             probe: false,
         },
         &cfg,
     )
     .await
-}
-
-/// Imports the host's OpenXR runtime into the Steam Linux Runtime, for VR sessions only:
-/// in other games DXVK would also request the runtime's Vulkan extensions, which can make
-/// device creation fail.
-fn vr_env() -> Vec<(String, String)> {
-    vec![(
-        "PRESSURE_VESSEL_IMPORT_OPENXR_1_RUNTIMES".into(),
-        "1".into(),
-    )]
 }
