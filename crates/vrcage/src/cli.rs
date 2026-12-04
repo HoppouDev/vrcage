@@ -100,6 +100,9 @@ pub enum Cmd {
     NetnsSetup {
         #[arg(long)]
         relay: PathBuf,
+        /// The `network` config section as JSON.
+        #[arg(long)]
+        network_config: String,
         #[arg(last = true)]
         bwrap: Vec<String>,
     },

@@ -89,8 +89,8 @@ pub fn args(f: &Facts) -> Vec<OsString> {
     for (target, link) in &f.steam_links {
         a.bind("--symlink", target, link);
     }
-    for p in f.steam.runtime_parts() {
-        a.same_path("--ro-bind-try", &p);
+    for p in &f.steam.runtime_parts {
+        a.same_path("--ro-bind-try", p);
     }
     if let Some(p) = &f.proton {
         a.same_path("--ro-bind", p);
@@ -104,8 +104,8 @@ pub fn args(f: &Facts) -> Vec<OsString> {
     a.same_path("--bind", &f.steam.compat);
     a.bind("--bind", &f.shader_cache, &f.steam.shader_cache);
     a.same_path("--ro-bind", &f.exe);
-    for s in &f.shares {
-        a.same_path("--bind", s);
+    for (src, dst) in &f.shares {
+        a.bind("--bind", src, dst);
     }
     a.args
 }
@@ -160,6 +160,7 @@ fn facts() -> Facts {
             game: s("/home/u/.local/share/Steam/steamapps/common/VRChat"),
             shader_cache: s("/home/u/.local/share/Steam/steamapps/shadercache/438100"),
             workshop: s("/home/u/.local/share/Steam/steamapps/workshop/content/438100"),
+            runtime_parts: vec![s("/home/u/.local/share/Steam/steamrt64")],
         },
         runtime: s("/home/u/.local/share/Steam/steamapps/common/SteamLinuxRuntime_4"),
         proton: Some(s("/usr/share/steam/compatibilitytools.d/proton")),

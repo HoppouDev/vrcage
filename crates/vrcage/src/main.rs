@@ -42,7 +42,7 @@ async fn main() -> Result<()> {
             opts.vr = true; // always VRChat
             session::ensure_tools()?;
             let cfg = config::load()?;
-            let steam = command::steam_root()?;
+            let steam = command::steam_root(&cfg.steam);
             if no_vr {
                 args.insert(0, "--no-vr".into());
             }
@@ -85,8 +85,12 @@ async fn main() -> Result<()> {
             relay_config,
             command,
         } => inner::run(probe, &relay_config, &command).await?,
-        Cmd::NetnsSetup { relay, bwrap } => {
-            netns::run(&relay, &bwrap)?;
+        Cmd::NetnsSetup {
+            relay,
+            network_config,
+            bwrap,
+        } => {
+            netns::run(&relay, &network_config, &bwrap)?;
             0
         }
         Cmd::Enter { game, pid } => {

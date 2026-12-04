@@ -45,8 +45,8 @@ pub struct Facts {
     pub x_display: u32,
     /// Private shader cache mounted over the game's Steam shader cache.
     pub shader_cache: PathBuf,
-    /// Extra host paths shared read-write (`--share`).
-    pub shares: Vec<PathBuf>,
+    /// Host paths shared read-write, as (resolved host path, path in the sandbox).
+    pub shares: Vec<(PathBuf, PathBuf)>,
     /// The complete sandbox environment.
     pub env: Vec<(String, String)>,
     /// Let the game reach the Steam client. Costs isolation: the sandbox shares the

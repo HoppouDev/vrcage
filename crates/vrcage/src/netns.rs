@@ -13,7 +13,8 @@ use nix::libc;
 use tracing::warn;
 use vrcage_sandbox::{RELAY_FD, SECCOMP_FD, net, seccomp};
 
-pub fn run(relay: &Path, bwrap: &[String]) -> Result<()> {
+pub fn run(relay: &Path, network: &str, bwrap: &[String]) -> Result<()> {
+    let network: net::Network = serde_json::from_str(network)?;
     // The relay socket file lives on the host and is never mounted into the sandbox;
     // the supervisor deletes it once this connection is accepted.
     let relay = UnixStream::connect(relay).context("connecting to the relay")?;
@@ -21,7 +22,7 @@ pub fn run(relay: &Path, bwrap: &[String]) -> Result<()> {
     match std::fs::read_to_string("/proc/net/route") {
         Ok(route) => {
             let route6 = std::fs::read_to_string("/proc/net/ipv6_route").unwrap_or_default();
-            for args in net::lan_isolation(&route, &route6) {
+            for args in net::lan_isolation(&route, &route6, &network) {
                 let ok = Command::new("ip")
                     .args(&args)
                     .status()

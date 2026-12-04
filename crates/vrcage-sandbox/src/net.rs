@@ -128,7 +128,7 @@ pub fn onlink6(route: &str) -> Vec<(String, Ipv6Addr, u8)> {
 /// gateway (also the DNS server on most home networks): on-link IPv4 routes become a
 /// host route to the gateway, on-link IPv6 prefixes and private and link-local ranges
 /// are blackholed.
-pub fn lan_isolation(route4: &str, route6: &str) -> Vec<Vec<String>> {
+pub fn lan_isolation(route4: &str, route6: &str, network: &Network) -> Vec<Vec<String>> {
     let (connected, gateway) = routes4(route4);
     let mut cmds = Vec::new();
     // Gateway host route first, so the default route never loses its next hop.
@@ -152,15 +152,10 @@ pub fn lan_isolation(route4: &str, route6: &str) -> Vec<Vec<String>> {
             dev.clone(),
         ]);
     }
-    for range in [
-        "10.0.0.0/8",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "100.64.0.0/10",
-        "169.254.0.0/16",
-    ] {
+    for range in &network.blackhole {
+        let family = if range.contains(':') { "-6" } else { "-4" };
         cmds.push(
-            ["-4", "route", "add", "blackhole", range]
+            [family, "route", "add", "blackhole", range]
                 .map(String::from)
                 .into(),
         );
@@ -182,11 +177,6 @@ pub fn lan_isolation(route4: &str, route6: &str) -> Vec<Vec<String>> {
             format!("{prefix}/{len}"),
         ]);
     }
-    cmds.push(
-        ["-6", "route", "add", "blackhole", "fc00::/7"]
-            .map(String::from)
-            .into(),
-    );
     cmds
 }
 
@@ -212,13 +202,17 @@ fn default_route_and_lan_plan() {
         vec![("enp5s0".into(), Ipv4Addr::new(10, 0, 0, 0), 24)]
     );
     assert_eq!(gw, Some(Ipv4Addr::new(10, 0, 0, 254)));
-    let plan: Vec<String> = lan_isolation(ROUTE, V6)
+    let network = Network {
+        blackhole: vec!["192.168.0.0/16".into(), "fc00::/7".into()],
+    };
+    let plan: Vec<String> = lan_isolation(ROUTE, V6, &network)
         .iter()
         .map(|c| c.join(" "))
         .collect();
     assert_eq!(plan[0], "-4 route add 10.0.0.254/32 dev enp5s0");
     assert_eq!(plan[1], "-4 route del 10.0.0.0/24 dev enp5s0");
     assert!(plan.contains(&"-4 route add blackhole 192.168.0.0/16".to_owned()));
+    assert!(plan.contains(&"-6 route add blackhole fc00::/7".to_owned()));
     assert!(plan.contains(&"-6 route del 2001:db8:1:2::/64 dev enp5s0".to_owned()));
     assert!(plan.contains(&"-6 route add blackhole 2001:db8:1:2::/64".to_owned()));
     assert!(

@@ -60,19 +60,20 @@ pub struct SteamPaths {
     pub shader_cache: PathBuf,
     /// The game's Workshop downloads, in the game's library.
     pub workshop: PathBuf,
+    /// Steam runtime directories Proton and pressure-vessel load.
+    pub runtime_parts: Vec<PathBuf>,
 }
 
 impl SteamPaths {
-    /// `root`, `compat` and `game` come from Steam's environment when it launched us;
-    /// without them only VRChat's locations are known.
+    /// `compat` and `game` come from Steam's environment when it launched us; without
+    /// them only VRChat's locations are known.
     pub fn discover(
-        home: &Path,
+        root: &Path,
+        runtime_parts: &[String],
         app_id: &str,
-        root: Option<PathBuf>,
         compat: Option<PathBuf>,
         game: Option<PathBuf>,
     ) -> Result<Self> {
-        let root = root.unwrap_or_else(|| home.join(".local/share/Steam"));
         let root = root
             .canonicalize()
             .with_context(|| format!("Steam not found at {}", root.display()))?;
@@ -96,27 +97,41 @@ impl SteamPaths {
             compat: compat.unwrap_or_else(|| apps.join("compatdata").join(app_id)),
             workshop,
             shader_cache: apps.join("shadercache").join(app_id),
+            runtime_parts: runtime_parts.iter().map(|p| root.join(p)).collect(),
             game,
             root,
         })
     }
+}
 
-    /// Steam runtime parts Proton and pressure-vessel load. Never the Steam client
-    /// (`linux32`, `linux64`), its pipe and pid files, `registry.vdf`, `config.vdf`,
-    /// `userdata`, the overlay or the client DLLs.
-    pub fn runtime_parts(&self) -> Vec<PathBuf> {
-        [
-            "ubuntu12_32",
-            "ubuntu12_64",
-            "steamrt32",
-            "steamrt64",
-            "legacycompat",
-            "compatibilitytools.d",
-        ]
-        .iter()
-        .map(|p| self.root.join(p))
-        .collect()
+/// `share` resolved, unless it is, sits inside or contains a path the sandbox must not
+/// get: kernel interfaces, the session's runtime directory and X sockets, or the Steam
+/// client's data.
+pub fn check_share(
+    share: &Path,
+    home: &Path,
+    runtime_dir: &Path,
+    steam_root: &Path,
+) -> Result<PathBuf> {
+    let real = share
+        .canonicalize()
+        .with_context(|| format!("share {}", share.display()))?;
+    let protected = ["/proc", "/sys", "/dev", "/run", "/tmp/.X11-unix"]
+        .map(PathBuf::from)
+        .into_iter()
+        .chain(["config", "userdata", "linux32", "linux64"].map(|p| steam_root.join(p)))
+        .chain([runtime_dir.to_owned(), home.join(".steam")]);
+    for p in protected {
+        let p = p.canonicalize().unwrap_or(p);
+        // The share is mounted at its own path too, so that path must be clear as well.
+        if [&real, share]
+            .iter()
+            .any(|s| s.starts_with(&p) || p.starts_with(s))
+        {
+            bail!("share {} overlaps {}", share.display(), p.display());
+        }
     }
+    Ok(real)
 }
 
 /// `~/.steam` entries are symlinks into the Steam root. Binding a symlink would
@@ -138,6 +153,22 @@ pub fn game_dir_of(args: &[String]) -> Option<PathBuf> {
         let name = rest.split('/').next().filter(|n| !n.is_empty())?;
         Some(PathBuf::from(format!("{base}/steamapps/common/{name}")))
     })
+}
+
+#[test]
+fn shares_never_reach_protected_paths() {
+    let check = |s: &str| {
+        check_share(
+            Path::new(s),
+            Path::new("/usr"),
+            Path::new("/run/user/1000"),
+            Path::new("/opt/steam"),
+        )
+    };
+    assert!(check("/usr/share").is_ok());
+    for bad in ["/", "/usr", "/proc/self", "/tmp", "/dev/shm", "/sys"] {
+        assert!(check(bad).is_err(), "{bad} shared");
+    }
 }
 
 #[test]

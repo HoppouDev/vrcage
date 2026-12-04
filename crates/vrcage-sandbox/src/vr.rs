@@ -134,7 +134,7 @@ impl VrMounts {
 
 /// Reads the active OpenXR runtime, the OpenVR runtime, user OpenXR API layers and
 /// Vulkan implicit layers.
-pub fn discover(home: &Path, runtime_dir: &Path, steamvr_ipc: bool) -> VrMounts {
+pub fn discover(home: &Path, sockets: &Sockets, steamvr_ipc: bool) -> VrMounts {
     let mut m = VrMounts::default();
     let config = home.join(".config");
 
@@ -195,8 +195,8 @@ pub fn discover(home: &Path, runtime_dir: &Path, steamvr_ipc: bool) -> VrMounts 
     m.ro(&home.join(".local/share/vulkan/implicit_layer.d"));
 
     match xr_kind {
-		Some(Kind::WiVRn) => socket(&mut m, runtime_dir.join("wivrn/comp_ipc"), "WiVRn"),
-		Some(Kind::Monado) => socket(&mut m, runtime_dir.join("monado_comp_ipc"), "Monado"),
+		Some(Kind::WiVRn) => socket(&mut m, &sockets.wivrn, "WiVRn"),
+		Some(Kind::Monado) => socket(&mut m, &sockets.monado, "Monado"),
 		Some(Kind::SteamVR) if steamvr_ipc => m.share_dev_shm = true,
 		Some(Kind::SteamVR) => m.warnings.push(
 			"SteamVR is the active runtime; pass --steamvr-ipc to let VRChat reach it (shares the host's /dev/shm)"
@@ -207,9 +207,10 @@ pub fn discover(home: &Path, runtime_dir: &Path, steamvr_ipc: bool) -> VrMounts 
     m
 }
 
-fn socket(m: &mut VrMounts, path: PathBuf, name: &str) {
-    if path.exists() {
-        m.sockets.push(path);
+fn socket(m: &mut VrMounts, path: &Path, name: &str) {
+    use std::os::unix::fs::FileTypeExt;
+    if std::fs::metadata(path).is_ok_and(|m| m.file_type().is_socket()) {
+        m.sockets.push(path.to_owned());
     } else {
         m.warnings.push(format!(
             "{name} is the active runtime but isn't running; start it before VRChat for VR"

@@ -62,9 +62,9 @@ pub async fn run(spec: Spec, cfg: &Config) -> Result<i32> {
         .map(PathBuf::from)
         .or_else(|| paths::game_dir_of(crate::command::game_part(&spec.inner)));
     let steam = paths::SteamPaths::discover(
-        &home,
+        &crate::command::steam_root(&cfg.steam),
+        &cfg.steam.runtime_parts,
         &spec.app_id,
-        std::env::var_os("STEAM_COMPAT_CLIENT_INSTALL_PATH").map(PathBuf::from),
         std::env::var_os("STEAM_COMPAT_DATA_PATH").map(PathBuf::from),
         game,
     )?;
@@ -140,13 +140,24 @@ async fn supervise(
     // VR runtimes only for VR sessions: mounted into a non-VR game they can break its
     // graphics setup, and they are exposure it doesn't need.
     let vr = if spec.opts.vr {
-        vr::discover(&home, &runtime_dir, spec.opts.steamvr_ipc)
+        vr::discover(&home, &cfg.vr, spec.opts.steamvr_ipc)
     } else {
         vr::VrMounts::default()
     };
     for w in &vr.warnings {
         warn!("{w}");
     }
+    let shares = spec
+        .opts
+        .shares
+        .iter()
+        .map(|s| {
+            Ok((
+                paths::check_share(s, &home, &runtime_dir, &steam.root)?,
+                s.clone(),
+            ))
+        })
+        .collect::<Result<_>>()?;
     let shader_cache = home
         .join(".local/share/vrcage/shadercache")
         .join(&spec.app_id);
@@ -170,7 +181,7 @@ async fn supervise(
         steam_client: spec.opts.steam_client,
         steam_links: paths::steam_links(&home),
         gpu: gpu::discover(),
-        shares: spec.opts.shares,
+        shares,
         home,
         runtime_dir,
         steam,
@@ -189,8 +200,7 @@ async fn supervise(
         // host's network and reaches OSC apps directly.
         (spawn_bwrap(&facts, &spec.inner)?, None)
     } else {
-        let (pasta, relay) =
-            spawn_pasta(&facts, &spec.inner, spec.probe, &exe, dir, cfg.relay).await?;
+        let (pasta, relay) = spawn_pasta(&facts, &spec.inner, spec.probe, &exe, dir, cfg).await?;
         (pasta, Some(relay))
     };
 
@@ -220,7 +230,7 @@ async fn spawn_pasta(
     probe: bool,
     exe: &Path,
     dir: &Path,
-    relay: vrcage_relay::Config,
+    cfg: &Config,
 ) -> Result<(Child, tokio::task::JoinHandle<()>)> {
     let relay_path = dir.join("relay.sock");
     let listener = UnixListener::bind(&relay_path)?;
@@ -238,13 +248,15 @@ async fn spawn_pasta(
         .arg("netns-setup")
         .arg("--relay")
         .arg(&relay_path)
+        .arg("--network-config")
+        .arg(serde_json::to_string(&cfg.network)?)
         .arg("--")
         .args(bwrap::args(facts))
         .arg("--")
         .arg(exe)
         .arg("inner")
         .arg("--relay-config")
-        .arg(serde_json::to_string(&relay)?);
+        .arg(serde_json::to_string(&cfg.relay)?);
     if probe {
         pasta.arg("--probe");
     }
@@ -260,6 +272,7 @@ async fn spawn_pasta(
     };
     drop(listener);
     let _ = std::fs::remove_file(&relay_path);
+    let relay = cfg.relay;
     let relay = tokio::spawn(async move {
         if let Err(e) = vrcage_relay::run(Side::Host, stream, relay).await {
             warn!("relay: {e:#}");
