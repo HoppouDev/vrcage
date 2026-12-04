@@ -11,15 +11,19 @@ use anyhow::{Context, Result};
 use nix::libc;
 use tokio::net::UnixStream;
 
-use crate::cli::SandboxOpts;
 use crate::session::{self, Spec};
 
 const MARKER: &str = ".vrcage-probe";
 
 /// Host side.
-pub async fn run(opts: SandboxOpts) -> Result<i32> {
+pub async fn run() -> Result<i32> {
     session::ensure_tools()?;
     let cfg = crate::config::load()?;
+    let mut profile = cfg.profile(vrcage_sandbox::VRCHAT_APP_ID)?;
+    if profile.steam_client {
+        tracing::warn!("probe checks the default mode only: ignoring steam_client");
+        profile.steam_client = false;
+    }
     let steam = crate::command::steam_root(&cfg.steam).canonicalize()?;
     let entry = crate::command::entry_point(&steam);
     let game = steam.join("steamapps/common/VRChat");
@@ -32,7 +36,7 @@ pub async fn run(opts: SandboxOpts) -> Result<i32> {
         Spec {
             app_id: vrcage_sandbox::VRCHAT_APP_ID.into(),
             inner,
-            opts,
+            profile,
             extra_env: Vec::new(),
             desktop: false,
             probe: true,

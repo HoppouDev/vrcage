@@ -41,33 +41,44 @@ const ALLOW: &[&str] = &[
     "ENABLE_VKBASALT",
 ];
 
-/// Without `--steam-client`, Wine must not load its Steam client bridge: the Steam client
+/// Without `steam_client`, Wine must not load its Steam client bridge: the Steam client
 /// is unreachable from the sandbox (its IPC breaks across the PID namespace and aborts
 /// the game).
 const NO_STEAM_CLIENT: &str = "steamclient64,steamclient,lsteamclient=d";
 
-fn allowed(name: &str) -> bool {
-    ALLOW.iter().any(|a| match a.strip_suffix('*') {
-        Some(prefix) => name.starts_with(prefix),
-        None => name == *a,
-    })
+fn allowed(name: &str, extra: &[String]) -> bool {
+    let extra = extra.iter().map(String::as_str);
+    ALLOW
+        .iter()
+        .copied()
+        .chain(extra)
+        .any(|a| match a.strip_suffix('*') {
+            Some(prefix) => name.starts_with(prefix),
+            None => name == a,
+        })
 }
 
-/// Builds the complete sandbox environment from the host's.
+/// Builds the complete sandbox environment from the host's; `allow` adds names and
+/// `PREFIX*` patterns to the allowlist.
 pub fn sandbox_env(
     host: impl IntoIterator<Item = (String, String)>,
+    allow: &[String],
     app_id: &str,
     runtime_dir: &Path,
     display: &str,
     steam_client: bool,
 ) -> Vec<(String, String)> {
-    let mut env: Vec<(String, String)> = host.into_iter().filter(|(k, _)| allowed(k)).collect();
+    let mut env: Vec<(String, String)> = host
+        .into_iter()
+        .filter(|(k, _)| allowed(k, allow))
+        .collect();
     if steam_client {
         env.push(("SteamAppId".into(), app_id.to_owned()));
     } else {
+        // The last one is the config's when it sets one.
         let overrides = env
             .iter()
-            .find(|(k, _)| k == "WINEDLLOVERRIDES")
+            .rfind(|(k, _)| k == "WINEDLLOVERRIDES")
             .map(|(_, v)| format!("{v};{NO_STEAM_CLIENT}"))
             .unwrap_or_else(|| NO_STEAM_CLIENT.into());
         env.retain(|(k, _)| k != "WINEDLLOVERRIDES");
@@ -102,13 +113,24 @@ fn only_allowlisted_variables_and_fixed_settings_get_in() {
         ("DISPLAY", ":1"),
         ("WAYLAND_DISPLAY", "wayland-1"),
         ("SteamAppId", "438100"),
+        ("OBS_VKCAPTURE", "1"),
+        ("WINEDLLOVERRIDES", "dinput8=n"),
     ]
     .map(|(k, v)| (k.to_owned(), v.to_owned()));
-    let env = sandbox_env(host, "438100", Path::new("/run/user/1000"), ":0", false);
+    let allow = ["OBS_*".to_owned()];
+    let env = sandbox_env(
+        host,
+        &allow,
+        "438100",
+        Path::new("/run/user/1000"),
+        ":0",
+        false,
+    );
     let get = |k: &str| env.iter().find(|(n, _)| n == k).map(|(_, v)| v.as_str());
     assert_eq!(get("HOME"), Some("/home/u"));
     assert_eq!(get("LC_ALL"), Some("C"));
     assert_eq!(get("STEAM_COMPAT_DATA_PATH"), Some("/x"));
+    assert_eq!(get("OBS_VKCAPTURE"), Some("1"));
     for secret in [
         "GITHUB_TOKEN",
         "SSH_AUTH_SOCK",
@@ -121,7 +143,7 @@ fn only_allowlisted_variables_and_fixed_settings_get_in() {
     assert_eq!(get("DISPLAY"), Some(":0"));
     assert_eq!(
         get("WINEDLLOVERRIDES"),
-        Some("d3d11=n;steamclient64,steamclient,lsteamclient=d")
+        Some("dinput8=n;steamclient64,steamclient,lsteamclient=d")
     );
     assert_eq!(get("SteamGameId"), Some("438100"));
     assert_eq!(

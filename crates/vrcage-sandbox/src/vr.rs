@@ -199,7 +199,7 @@ pub fn discover(home: &Path, sockets: &Sockets, steamvr_ipc: bool) -> VrMounts {
 		Some(Kind::Monado) => socket(&mut m, &sockets.monado, "Monado"),
 		Some(Kind::SteamVR) if steamvr_ipc => m.share_dev_shm = true,
 		Some(Kind::SteamVR) => m.warnings.push(
-			"SteamVR is the active runtime; pass --steamvr-ipc to let VRChat reach it (shares the host's /dev/shm)"
+			"SteamVR is the active runtime; set steamvr_ipc = true to let VRChat reach it (shares the host's /dev/shm)"
 				.into(),
 		),
 		_ => {}

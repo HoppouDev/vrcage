@@ -52,7 +52,7 @@ pulse.cmd = [ ]
 "#;
 
 /// Starts the private pulse server; returns it once its socket exists.
-pub async fn pulse(dir: &Path) -> Result<(Child, PathBuf)> {
+pub async fn pulse(dir: &Path, timeout: Duration) -> Result<(Child, PathBuf)> {
     let socket = dir.join("pulse.sock");
     let conf = dir.join("pulse.conf");
     std::fs::write(
@@ -64,25 +64,37 @@ pub async fn pulse(dir: &Path) -> Result<(Child, PathBuf)> {
         "pipewire-pulse",
     )
     .context("starting pipewire (pipewire-pulse)")?;
-    wait_for(&socket, "the sandbox audio server").await?;
+    wait_for(&socket, "the sandbox audio server", timeout).await?;
     Ok((child, socket))
 }
 
 /// Starts gamescope as the sandbox's private X server; returns it and its X socket.
-pub async fn gamescope(dir: &Path, desktop: bool) -> Result<(Child, PathBuf)> {
+pub async fn gamescope(
+    dir: &Path,
+    cfg: &Gamescope,
+    desktop: bool,
+    timeout: Duration,
+) -> Result<(Child, PathBuf)> {
     let (w, h, hz) = monitor_mode();
+    let (w, h, hz) = (
+        cfg.width.unwrap_or(w),
+        cfg.height.unwrap_or(h),
+        cfg.refresh.unwrap_or(hz),
+    );
+    let fullscreen = cfg.fullscreen.unwrap_or(desktop);
     info!(
         "gamescope at {w}x{h} {hz} Hz{}",
-        if desktop { ", fullscreen" } else { "" }
+        if fullscreen { ", fullscreen" } else { "" }
     );
     let display_file = dir.join("display");
     let mut cmd = Command::new("gamescope");
     for (flag, v) in [("-w", w), ("-h", h), ("-W", w), ("-H", h), ("-r", hz)] {
         cmd.arg(flag).arg(v.to_string());
     }
-    if desktop {
+    if fullscreen {
         cmd.arg("-f");
     }
+    cmd.args(&cfg.args);
     // The nested X server's display is only known to gamescope's child.
     cmd.args([
         "--",
@@ -92,7 +104,7 @@ pub async fn gamescope(dir: &Path, desktop: bool) -> Result<(Child, PathBuf)> {
     ])
     .arg(&display_file);
     let child = spawn_logged(&mut cmd, "gamescope").context("starting gamescope")?;
-    wait_for(&display_file, "gamescope").await?;
+    wait_for(&display_file, "gamescope", timeout).await?;
     let display = std::fs::read_to_string(&display_file)?;
     // ":N" or ":N.screen": the socket is named after N only.
     let n = display
@@ -102,7 +114,7 @@ pub async fn gamescope(dir: &Path, desktop: bool) -> Result<(Child, PathBuf)> {
         .next()
         .unwrap_or_default();
     let socket = PathBuf::from(format!("/tmp/.X11-unix/X{n}"));
-    wait_for(&socket, "gamescope's X server").await?;
+    wait_for(&socket, "gamescope's X server", timeout).await?;
     Ok((child, socket))
 }
 
@@ -127,8 +139,9 @@ fn forward(stream: Option<impl AsyncRead + Unpin + Send + 'static>, name: &'stat
     });
 }
 
-async fn wait_for(path: &Path, what: &str) -> Result<()> {
-    for _ in 0..100 {
+async fn wait_for(path: &Path, what: &str, timeout: Duration) -> Result<()> {
+    let step = Duration::from_millis(100);
+    for _ in 0..timeout.div_duration_f64(step).ceil() as u32 {
         if path.exists()
             && std::fs::metadata(path)
                 .map(|m| m.len() > 0 || !m.is_file())
@@ -136,7 +149,7 @@ async fn wait_for(path: &Path, what: &str) -> Result<()> {
         {
             return Ok(());
         }
-        tokio::time::sleep(Duration::from_millis(100)).await;
+        tokio::time::sleep(step).await;
     }
     bail!("{what} did not start")
 }

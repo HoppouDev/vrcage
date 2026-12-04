@@ -15,8 +15,7 @@ use tracing::{info, warn};
 use vrcage_relay::Side;
 use vrcage_sandbox::{Facts, SECCOMP_FD, bwrap, env, gpu, net, paths, seccomp, vr};
 
-use crate::cli::SandboxOpts;
-use crate::config::Config;
+use crate::config::{Config, Profile};
 use crate::services;
 
 /// The `timeouts` config section, in seconds.
@@ -46,7 +45,7 @@ pub struct Spec {
     pub app_id: String,
     /// Entry point, Proton and the game (or nothing extra for a probe).
     pub inner: Vec<String>,
-    pub opts: SandboxOpts,
+    pub profile: Profile,
     /// Variables the game needs on top of the host's (standalone launches set Steam's).
     pub extra_env: Vec<(String, String)>,
     pub desktop: bool,
@@ -55,6 +54,7 @@ pub struct Spec {
 }
 
 pub async fn run(spec: Spec, cfg: &Config) -> Result<i32> {
+    info!("app {}", spec.app_id);
     let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
     let runtime_dir =
         PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
@@ -127,29 +127,32 @@ async fn supervise(
     let mut int = signal(SignalKind::interrupt())?;
     let exe = std::env::current_exe()?;
 
-    let (pulse, gamescope) =
-        tokio::join!(services::pulse(dir), services::gamescope(dir, spec.desktop));
+    let p = &spec.profile;
+    let start = Duration::from_secs(cfg.timeouts.service_start);
+    let (pulse, gamescope) = tokio::join!(
+        services::pulse(dir, start),
+        services::gamescope(dir, &p.gamescope, spec.desktop, start)
+    );
     let (mut pulse, pulse_socket) = pulse?;
     let (mut gamescope, x_socket) = gamescope?;
 
-    if spec.opts.steam_client {
+    if p.steam_client {
         warn!(
-            "--steam-client: the game can list your processes and their command lines (/proc), and shares /dev/shm"
+            "steam_client: the game can list your processes and their command lines (/proc), and shares /dev/shm"
         );
     }
     // VR runtimes only for VR sessions: mounted into a non-VR game they can break its
     // graphics setup, and they are exposure it doesn't need.
-    let vr = if spec.opts.vr {
-        vr::discover(&home, &cfg.vr, spec.opts.steamvr_ipc)
+    let vr = if p.vr {
+        vr::discover(&home, &cfg.vr, p.steamvr_ipc)
     } else {
         vr::VrMounts::default()
     };
     for w in &vr.warnings {
         warn!("{w}");
     }
-    let shares = spec
-        .opts
-        .shares
+    let shares = p
+        .share
         .iter()
         .map(|s| {
             Ok((
@@ -164,7 +167,7 @@ async fn supervise(
     std::fs::create_dir_all(&shader_cache)?;
     // The private X server is display 0 inside its own network namespace; in the
     // host's (steam_client) it needs a number no host X server uses.
-    let x_display = if spec.opts.steam_client {
+    let x_display = if p.steam_client {
         vrcage_sandbox::unused_display(&std::fs::read_to_string("/proc/net/unix")?)
     } else {
         0
@@ -172,13 +175,14 @@ async fn supervise(
     let display = format!(":{x_display}");
     let facts = Facts {
         env: env::sandbox_env(
-            std::env::vars().chain(spec.extra_env),
+            std::env::vars().chain(spec.extra_env).chain(p.env.clone()),
+            &[p.pass_env.clone(), p.env.keys().cloned().collect()].concat(),
             &spec.app_id,
             &runtime_dir,
             &display,
-            spec.opts.steam_client,
+            p.steam_client,
         ),
-        steam_client: spec.opts.steam_client,
+        steam_client: p.steam_client,
         steam_links: paths::steam_links(&home),
         gpu: gpu::discover(),
         shares,
@@ -195,7 +199,7 @@ async fn supervise(
         shader_cache,
     };
 
-    let (mut sandbox, relay) = if spec.opts.steam_client {
+    let (mut sandbox, relay) = if spec.profile.steam_client {
         // No pasta (it always adds a PID namespace) and no relay: the game shares the
         // host's network and reaches OSC apps directly.
         (spawn_bwrap(&facts, &spec.inner)?, None)
@@ -204,14 +208,15 @@ async fn supervise(
         (pasta, Some(relay))
     };
 
+    let grace = Duration::from_secs(cfg.timeouts.stop);
     let code = tokio::select! {
         status = sandbox.wait() => status?.code().unwrap_or(1),
         _ = gamescope.wait() => {
             info!("window closed, stopping the sandbox");
-            stop(&mut sandbox).await
+            stop(&mut sandbox, grace).await
         }
-        _ = term.recv() => stop(&mut sandbox).await,
-        _ = int.recv() => stop(&mut sandbox).await,
+        _ = term.recv() => stop(&mut sandbox, grace).await,
+        _ = int.recv() => stop(&mut sandbox, grace).await,
     };
     if let Some(relay) = relay {
         relay.abort();
@@ -265,7 +270,7 @@ async fn spawn_pasta(
 
     // Exactly one connection: the inner half. The socket file goes away right after.
     let (stream, _) = tokio::select! {
-        accepted = tokio::time::timeout(Duration::from_secs(30), listener.accept()) => {
+        accepted = tokio::time::timeout(Duration::from_secs(cfg.timeouts.relay_connect), listener.accept()) => {
             accepted.context("the sandbox never connected to the relay")??
         }
         status = pasta.wait() => bail!("the sandbox exited during startup ({})", status?),
@@ -282,7 +287,7 @@ async fn spawn_pasta(
     Ok((pasta, relay))
 }
 
-/// `--steam-client`: bwrap straight from the supervisor, in the host's network and PID
+/// `steam_client`: bwrap straight from the supervisor, in the host's network and PID
 /// namespaces, with the seccomp program on its fd.
 fn spawn_bwrap(facts: &Facts, inner: &[String]) -> Result<Child> {
     let (reader, mut writer) = std::io::pipe()?;
@@ -370,14 +375,14 @@ fn landlock_ruleset() -> Option<std::os::fd::OwnedFd> {
 }
 
 /// Ending pasta (or bwrap itself) ends bwrap's sandbox (`--die-with-parent`).
-async fn stop(pasta: &mut Child) -> i32 {
+async fn stop(pasta: &mut Child, grace: Duration) -> i32 {
     if let Some(pid) = pasta.id() {
         let _ = nix::sys::signal::kill(
             nix::unistd::Pid::from_raw(pid as i32),
             nix::sys::signal::Signal::SIGTERM,
         );
     }
-    match tokio::time::timeout(Duration::from_secs(5), pasta.wait()).await {
+    match tokio::time::timeout(grace, pasta.wait()).await {
         Ok(Ok(s)) => s.code().unwrap_or(1),
         _ => {
             let _ = pasta.kill().await;

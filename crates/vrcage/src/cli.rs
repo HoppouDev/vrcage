@@ -2,7 +2,7 @@
 
 use std::path::PathBuf;
 
-use clap::{Args, Parser, Subcommand};
+use clap::{Parser, Subcommand};
 
 /// Run VRChat in a sandbox with minimum exposure to your system.
 #[derive(Parser)]
@@ -12,50 +12,16 @@ pub struct Cli {
     pub cmd: Cmd,
 }
 
-/// Options shared by every way of starting a sandbox.
-#[derive(Args, Clone, Default)]
-pub struct SandboxOpts {
-    /// Share a host path read-write with the sandbox (repeatable).
-    #[arg(long = "share", value_name = "PATH")]
-    pub shares: Vec<PathBuf>,
-    /// Give a game other than VRChat the VR runtimes (VRChat always gets them).
-    #[arg(long)]
-    pub vr: bool,
-    /// Let VRChat reach SteamVR; shares the host's /dev/shm (experimental).
-    #[arg(long)]
-    pub steamvr_ipc: bool,
-    /// Let the game reach the Steam client (Steam login, achievements, DRM). Weakens the
-    /// sandbox: it shares the host's process list and /dev/shm.
-    #[arg(long)]
-    pub steam_client: bool,
-}
-
 #[derive(Subcommand)]
 pub enum Cmd {
     /// Start VRChat without Steam.
     Launch {
-        /// Desktop mode instead of VR.
-        #[arg(long)]
-        no_vr: bool,
-        /// Skip Easy Anti-Cheat (VRChat's offline testing mode).
-        #[arg(long)]
-        no_eac: bool,
-        /// Proton directory or script (default: the one Steam used last).
-        #[arg(long)]
-        proton: Option<PathBuf>,
-        #[command(flatten)]
-        opts: SandboxOpts,
-        /// Extra arguments for VRChat.
+        /// Arguments for VRChat (`--no-vr` for desktop mode).
         #[arg(last = true)]
         args: Vec<String>,
     },
     /// Steam launch option: `vrcage steam %command%`.
     Steam {
-        /// Skip Easy Anti-Cheat (VRChat's offline testing mode).
-        #[arg(long)]
-        no_eac: bool,
-        #[command(flatten)]
-        opts: SandboxOpts,
         /// Steam's %command%.
         #[arg(trailing_var_arg = true, allow_hyphen_values = true, required = true)]
         command: Vec<String>,
@@ -80,10 +46,7 @@ pub enum Cmd {
         app_id: Option<String>,
     },
     /// Check that nothing escapes the sandbox.
-    Probe {
-        #[command(flatten)]
-        opts: SandboxOpts,
-    },
+    Probe,
     /// Runs inside the sandbox: relay inner half and the game.
     #[command(hide = true)]
     Inner {

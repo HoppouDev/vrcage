@@ -115,7 +115,7 @@ pub fn entry_point(steam: &Path) -> PathBuf {
 pub fn standalone(
     steam: &Path,
     proton: Option<&Path>,
-    no_eac: bool,
+    eac: bool,
     args: &[String],
 ) -> Result<Vec<String>> {
     let last = last_steam();
@@ -123,16 +123,16 @@ pub fn standalone(
     let proton = match proton {
         Some(p) if p.is_dir() => p.join("proton"),
         Some(p) => p.to_owned(),
-        None => last
-            .map(|l| l.proton)
-            .context("no Proton known yet: launch VRChat from Steam once, or pass --proton")?,
+        None => last.map(|l| l.proton).context(
+            "no Proton known yet: launch VRChat from Steam once, or set `proton` in the config",
+        )?,
     };
     for p in [&entry, &proton] {
         if !p.exists() {
             bail!("{} does not exist", p.display());
         }
     }
-    let exe = if no_eac { "VRChat.exe" } else { "launch.exe" };
+    let exe = if eac { "launch.exe" } else { "VRChat.exe" };
     let game = steam.join("steamapps/common/VRChat").join(exe);
     let mut cmd: Vec<String> = [
         entry.display().to_string(),
