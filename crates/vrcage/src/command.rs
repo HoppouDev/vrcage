@@ -4,14 +4,6 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
-use vrcage_sandbox::paths;
-
-/// Steam's install root: from Steam's environment when it launched us, else the config's.
-pub fn steam_root(steam: &paths::Steam) -> PathBuf {
-    std::env::var_os("STEAM_COMPAT_CLIENT_INSTALL_PATH")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| steam.root.clone())
-}
 
 /// Steam's command split at the Steam Linux Runtime entry point.
 #[derive(Debug, PartialEq)]
@@ -73,20 +65,15 @@ pub struct LastSteam {
     pub proton: PathBuf,
 }
 
-fn last_steam_file() -> PathBuf {
-    let state = std::env::var_os("XDG_STATE_HOME")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            PathBuf::from(std::env::var_os("HOME").unwrap_or_default()).join(".local/state")
-        });
-    state.join("vrcage/steam.json")
+fn last_steam_file() -> Result<PathBuf> {
+    Ok(crate::dirs::state_dir()?.join("steam.json"))
 }
 
 pub fn remember(inner: &[String]) -> Result<()> {
     let (Some(entry), Some(proton)) = (inner.first(), proton_of(inner)) else {
         return Ok(());
     };
-    let file = last_steam_file();
+    let file = last_steam_file()?;
     std::fs::create_dir_all(file.parent().unwrap())?;
     std::fs::write(
         &file,
@@ -99,7 +86,7 @@ pub fn remember(inner: &[String]) -> Result<()> {
 }
 
 fn last_steam() -> Option<LastSteam> {
-    std::fs::read(last_steam_file())
+    std::fs::read(last_steam_file().ok()?)
         .ok()
         .and_then(|b| serde_json::from_slice(&b).ok())
 }

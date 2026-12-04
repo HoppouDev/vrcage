@@ -55,14 +55,13 @@ pub struct Spec {
 
 pub async fn run(spec: Spec, cfg: &Config) -> Result<i32> {
     info!("app {}", spec.app_id);
-    let home = PathBuf::from(std::env::var_os("HOME").context("HOME is not set")?);
-    let runtime_dir =
-        PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").context("XDG_RUNTIME_DIR is not set")?);
+    let home = crate::dirs::home()?;
+    let runtime_dir = crate::dirs::runtime_dir()?;
     let game = std::env::var_os("STEAM_COMPAT_INSTALL_PATH")
         .map(PathBuf::from)
         .or_else(|| paths::game_dir_of(crate::command::game_part(&spec.inner)));
     let steam = paths::SteamPaths::discover(
-        &crate::command::steam_root(&cfg.steam),
+        &crate::dirs::steam_root(&cfg.steam),
         &cfg.steam.runtime_parts,
         &spec.app_id,
         std::env::var_os("STEAM_COMPAT_DATA_PATH").map(PathBuf::from),

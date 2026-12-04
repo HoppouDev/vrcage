@@ -7,28 +7,20 @@ use hcl::Value;
 use hcl::eval::Context as Vars;
 
 use super::Config;
+use crate::dirs;
 
 const BUILT_IN: &str = include_str!("default.hcl");
 
 /// The built-in defaults, then `$XDG_CONFIG_HOME/vrcage/*.hcl` in name order.
 pub fn load() -> Result<Config> {
-    let var = |name| {
-        std::env::var_os(name)
-            .map(PathBuf::from)
-            .with_context(|| format!("{name} is not set"))
-    };
-    let home = var("HOME")?;
-    let dir = var("XDG_CONFIG_HOME")
-        .unwrap_or_else(|_| home.join(".config"))
-        .join("vrcage");
-    let files = files(&dir)?;
+    let files = files(&dirs::config_dir()?)?;
     let mut sources = vec![("built-in".to_owned(), BUILT_IN.to_owned())];
     for f in &files {
         let text =
             std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
         sources.push((f.display().to_string(), text));
     }
-    let vars = vars(&home, &var("XDG_RUNTIME_DIR")?, std::env::vars());
+    let vars = vars(&dirs::home()?, &dirs::runtime_dir()?, std::env::vars());
     let mut cfg = parse(&sources, &vars)?;
     cfg.files = files;
     Ok(cfg)

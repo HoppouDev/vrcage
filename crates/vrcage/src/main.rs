@@ -1,6 +1,7 @@
 mod cli;
 mod command;
 mod config;
+mod dirs;
 mod enter;
 mod inner;
 mod netns;
@@ -69,7 +70,7 @@ async fn launch(args: Vec<String>) -> Result<i32> {
     session::ensure_tools()?;
     let cfg = config::load()?;
     let profile = cfg.profile(vrcage_sandbox::VRCHAT_APP_ID)?;
-    let steam = command::steam_root(&cfg.steam);
+    let steam = dirs::steam_root(&cfg.steam);
     let inner = command::standalone(&steam, profile.proton.as_deref(), profile.eac, &args)?;
     let mut extra_env = if profile.vr { vr_env() } else { Vec::new() };
     extra_env.extend([

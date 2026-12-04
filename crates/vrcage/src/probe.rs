@@ -4,7 +4,7 @@
 //! writes made inside never reached the host. Exit status is non-zero on any failure.
 
 use std::net::{IpAddr, SocketAddr, TcpStream, UdpSocket};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
@@ -24,10 +24,10 @@ pub async fn run() -> Result<i32> {
         tracing::warn!("probe checks the default mode only: ignoring steam_client");
         profile.steam_client = false;
     }
-    let steam = crate::command::steam_root(&cfg.steam).canonicalize()?;
+    let steam = crate::dirs::steam_root(&cfg.steam).canonicalize()?;
     let entry = crate::command::entry_point(&steam);
     let game = steam.join("steamapps/common/VRChat");
-    let runtime_dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default());
+    let runtime_dir = crate::dirs::runtime_dir()?;
 
     // The inner side receives the paths to write to and the host addresses to try.
     let mut inner = vec![entry.display().to_string(), game.display().to_string()];
@@ -84,7 +84,7 @@ fn other_host_addresses() -> Vec<IpAddr> {
 pub async fn inside(_relay: UnixStream, args: &[String]) -> Result<i32> {
     let entry = Path::new(args.first().context("missing entry point")?);
     let game = Path::new(args.get(1).context("missing game dir")?);
-    let runtime_dir = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").unwrap_or_default());
+    let runtime_dir = crate::dirs::runtime_dir()?;
     let mut ok = true;
 
     // Writes land in throwaway layers or sandbox-only directories; the host checks.
